@@ -128,9 +128,9 @@ IdentityVerifier approverIsNotAuthor = request -> authorOf.apply(request.key()).
         ? VerificationResult.NOT_VERIFIED : VerificationResult.VERIFIED;
 ----
 
-A workflow declares this rule itself with `distinct-from` on the transition, which the library then enforces before
-the verifier is called (xref:usage.adoc#rules-for-every-writer[Using `git-forms`, Declare the rules that hold for
-every writer]); a verifier decides what a workflow cannot express.
+A workflow that calls the review asks for the approval of other persons itself, and the library decides it before the
+verifier is called (xref:usage.adoc#review[Using `git-forms`, Have a document reviewed by other persons]); a verifier
+decides what a workflow cannot express.
 
 Source: `IdentityVerificationTest#fourEyes`, which also records each request. `authorOf` is the application's
 `Function<DocumentKey, String>` giving the pseudonym of a document's author. One verifier serves every document of a
@@ -426,17 +426,19 @@ These parts are fixed:
   enum. An application's own transition id, such as `approve` or `publish`, binds to one of them.
 * *The rights.* A right is a name: `git-forms` has no roles, no mapping of a right to its holders and no rule that
   combines rights. The decision is the `AccessCheck`'s alone.
-* *The words of a workflow unit.* The relation `next`, the action `doc.perform` and its outcome `performed` are the
-  only ones of the dialect: an application adds clauses (<<_clauses_of_a_workflow_unit>>), and no action, no condition
-  of a transition and no parameter.
+* *The words of a workflow unit.* The relation `next`, the actions `doc.perform` and `doc.reopen` with their outcomes and
+  the call of `document.review` are the only ones of the dialect: an application adds clauses
+  (<<_clauses_of_a_workflow_unit>>), and no action, no condition of a transition, no unit to call and no parameter.
+* *The review.* The unit `document.review`, its acts and its conditions are the library's. An application chooses the
+  number of approvals, the rights of the acts and where its ends lead.
 * *The keys of a file of stages and deadlines.* A key that starts with `x-` is kept for the application and never
   read; no other key can be added, and `git-forms` gives an application no access to the values of its `x-` keys: the
   application reads its own file for them.
 * *The data layout and the deadline rules.* The paths of `DocumentLayout` and the reserved key `gdr` are fixed;
   `Deadline.Rule` is sealed over `within`, `review-interval`, `field` and `field` with `offset`.
-* *The rules for every writer.* A frozen state, reopen on save and `distinct-from` are declared in the workflow unit;
-  the reviewed commit is passed with a call (`Change.reviewed`). The library enforces them; no code of the application
-  takes part in them, and none can relax them.
+* *The rules for every writer.* A frozen state, the reopening and the review are declared in the workflow unit; the
+  reviewed revision or commit is passed with a call (`Change.ofRevision`, `Change.reviewed`). The library enforces them;
+  no code of the application takes part in them, and none can relax them.
 * *Attached files.* `Attachments` stores a file as uploaded: no check of its content, no conversion and no naming rule
   can be plugged in. An application that checks a content does so before it calls `attach`.
 * *The transitions.* `DocumentTransitions` and its per-attempt step are final and package-private in their parts. A

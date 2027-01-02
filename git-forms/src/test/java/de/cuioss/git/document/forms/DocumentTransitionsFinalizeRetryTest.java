@@ -81,8 +81,8 @@ import org.junit.jupiter.params.provider.MethodSource;
  * {@code git-testing} local remote reached through {@link ScriptedOperations}: for each failure of the first finalize
  * that needs a scripted transport (the push of {@code main} unreachable, its lease lost on every attempt, its push
  * rejected, and an incomplete push of the Git tag storing the version) a retry through {@link DocumentTransitions} ends
- * with the version on {@code main}; a pinned finalize that only completes an earlier, incomplete finalize of an older
- * state is {@link FormsOutcome#SAVED_NOT_FINALIZED}, and the retry then finalizes the saved state; for a numbered entry
+ * with the version on {@code main}; a pinned finalize that completes an earlier, incomplete finalize of an older
+ * state finalizes the saved state in the same call, so both versions exist; for a numbered entry
  * also when that earlier version has the same entry file but its {@code Source-Commit} does not hold the saved state,
  * while a completed version of the entry's own save after a save of another entry is performed. Whether a finalize is
  * complete is decided by commit ancestry for a document, so a cycle back to data byte-identical to v1 whose finalize of
@@ -201,8 +201,8 @@ class DocumentTransitionsFinalizeRetryTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a finalize completing only an earlier one is SAVED_NOT_FINALIZED, the retry finalizes")
-    void savedNotFinalized(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-5: a finalize that completes an earlier one finalizes its own state in the same call")
+    void earlierFinalizeIsCompletedFirst(@Remote LocalRemote remote) {
         var key = inReview(remote);
         var target = StoreReferences.target(key);
         var document = directory(key) + DocumentLayout.DOCUMENT_FILE;
@@ -216,22 +216,18 @@ class DocumentTransitionsFinalizeRetryTest {
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "submit",
                     List.of(new GitTreeEdit.Put(document, data("Second", "owner")))));
 
-            var notFinalized = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
-            var saved = tip(remote.repository(), target);
-            var versionV1 = tip(remote.repository(), StoreReferences.version(key, 1));
-            var retried = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
+            var finalized = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
+            var repeated = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
 
             assertAll(
                     () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.INCOMPLETE), incomplete.outcome(),
                             "the first finalize lacks the Git tag of its version"),
-                    () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.SAVED_NOT_FINALIZED,
-                                    DocumentTransitions.SAVED_NOT_FINALIZED_DETAIL), notFinalized,
-                            "the pinned finalize only completed the earlier one"),
-                    () -> assertEquals(firstVersion, versionV1, "v1 holds the earlier state"),
-                    () -> assertEquals(saved, tip(remote.repository(), target), "the retry writes no second save"),
+                    () -> assertEquals(firstVersion, tip(remote.repository(), StoreReferences.version(key, 1)),
+                            "v1 holds the earlier state"),
                     () -> assertEquals(Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)).name(),
-                            retried.commitId(), "the retry finalizes onto main"),
-                    () -> assertEquals(ObjectId.fromString(retried.commitId()),
+                            finalized.commitId(), "the second finalize is on main"),
+                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, repeated.outcome(), "nothing is left to do"),
+                    () -> assertEquals(ObjectId.fromString(finalized.commitId()),
                             tip(remote.repository(), StoreReferences.version(key, 2)), "as v2"),
                     () -> assertEquals(files(remote.repository(), target).get(document),
                             files(remote.repository(), StoreReferences.MAIN).get(document),
@@ -699,9 +695,9 @@ class DocumentTransitionsFinalizeRetryTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-5: a numbered finalize that only completes the version of an earlier save is "
-            + "SAVED_NOT_FINALIZED, the next one finalizes the last save")
-    void numberedCompletionOfEarlierSaveIsNotFinalized(@Remote LocalRemote remote) {
+    @DisplayName("GDR-FORMS-5: a numbered finalize that completes the version of an earlier save finalizes "
+            + "the last save in the same call")
+    void numberedCompletionOfEarlierSaveIsFinalizedToo(@Remote LocalRemote remote) {
         seedMain(remote);
         var definition = DocumentTransitionsTest.defined(numbered(), schema(), TestWorkflow.defaults(), null);
         var operations = new ScriptedOperations();
@@ -718,18 +714,14 @@ class DocumentTransitionsFinalizeRetryTest {
             var secondIncomplete = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
             var lastSave = Objects.requireNonNull(tip(remote.repository(), StoreReferences.target(key)));
 
-            var notFinalized = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
-            var completedV2 = tip(remote.repository(), StoreReferences.version(key, 2));
             var v3 = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
 
             var incomplete = new FormsResult.PassedOn(StoreOutcome.INCOMPLETE);
             assertAll(
                     () -> assertEquals(incomplete, firstIncomplete.outcome(), "the first finalize lacks its Git tag"),
                     () -> assertEquals(incomplete, secondIncomplete.outcome(), "the second finalize lacks it as well"),
-                    () -> assertEquals(new DocumentTransitions.Result.NotPerformed(FormsOutcome.SAVED_NOT_FINALIZED,
-                                    DocumentTransitions.SAVED_NOT_FINALIZED_DETAIL), notFinalized,
-                            "the resumed finalize only completed the version of the earlier save"),
-                    () -> assertNotNull(completedV2, "v2 is the completed version of the earlier save"),
+                    () -> assertNotNull(tip(remote.repository(), StoreReferences.version(key, 2)),
+                            "v2 is the completed version of the earlier save"),
                     () -> assertEquals(3, Objects.requireNonNull(v3.version()).number(), "the last save is v3"),
                     () -> assertEquals(lastSave, tip(remote.repository(), StoreReferences.target(key)),
                             "no further save"),

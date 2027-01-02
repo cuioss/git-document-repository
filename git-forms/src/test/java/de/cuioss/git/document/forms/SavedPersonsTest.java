@@ -150,7 +150,7 @@ class SavedPersonsTest {
         try (var fixture = IntegrityFixtures.open(temp, remote, REOPENING)) {
             submitted(fixture, key);
             // the longest list a status holds without one more name of ten characters
-            List<String> persons = IntStream.range(0, 4_677).mapToObj("p-%06d"::formatted).toList();
+            List<String> persons = IntStream.range(0, 5_038).mapToObj("p-%06d"::formatted).toList();
             byte[] full = DocumentStatus.encode(new DocumentStatus.Held(
                     IntegrityFixtures.workflow(REOPENING).units().instanceIn("review"), persons));
             Map<String, byte[]> files = new LinkedHashMap<>();

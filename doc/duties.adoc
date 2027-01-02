@@ -97,8 +97,9 @@ on one checks less than it shows.
 
 |Run `VerifyFourEyes` in CI, with every path of the alias and with the allowed signers.
 |operator
-|A version approved by its own editor stays unnoticed, and so does one whose approval an unsigned commit decided.
-|xref:../git-forms/doc/usage.adoc#_check_the_distinct_performers_from_ci[Using `git-forms`, Check the distinct performers from CI]
+|A version approved by its own editor, or by nobody, whose list or approvals were written past the application, stays
+unnoticed, and so does one whose approval an unsigned commit decided.
+|xref:../git-forms/doc/usage.adoc#check-the-review-from-ci[Using `git-forms`, Check the review from CI]
 
 |Give `VerifyFourEyes` the whole history with all tags, and a configuration and allowed signers the repository cannot
 change.
@@ -191,9 +192,10 @@ A branch that moves while the verification runs changes nothing of it: the walk 
 refuses a finalize of another tip. Two limits remain, and for each the protection of the references on the server is
 the one way to keep a foreign commit out (<<_git_server_and_repositories>>):
 
-* *A numbered kind.* Its entries share one branch, so `Change.reviewed` accepts a tip that moved on with the saves of
-  other entries, while the files of the entry are those of the reviewed commit. Such a save lies in the history of
-  the source of the version, unverified, and not in its content.
+* *Commits after the verified one.* `Change.reviewed` accepts a tip that moved on without changing the content of the
+  document: a verdict of its review, or in a numbered kind, whose entries share one branch, the save of another entry.
+  Such a commit lies in the history of the source of the version, unverified, and not in its content. A verdict in it
+  counts for the finalize all the same.
 * *`main`.* Neither call binds it: every attempt of a finalize fetches `main` and merges onto the tip it finds. A
   commit somebody pushed onto `main` in between is below the new version.
 
@@ -239,28 +241,28 @@ then a commit of an unknown key in production, which the verification lists.
 [#_the_repository_and_the_configuration_of_verifyfoureyes]
 === The Repository and the Configuration of `VerifyFourEyes`
 
-`VerifyFourEyes` reads the versions from the tags and the performers from the commits between two versions, so it
-needs both in full:
+`VerifyFourEyes` reads the versions from the tags, and who saved and who approved from the commits between two versions,
+so it needs both in full:
 
-* A repository with a shallow boundary ends the run with the exit code `2`: a transition behind the boundary could
+* A repository with a shallow boundary ends the run with the exit code `2`: a save behind the boundary could
   not be seen.
-* A clone without tags holds no version. A run over kinds with the rule that finds no version of any of them ends
+* A clone without tags holds no version. A run over kinds whose workflow asks approvals that finds no version of any of them ends
   with `2`, or with `1` when it has a finding.
-* The first line of a run names the kinds with the rule and the versions it checks. The operator compares them with
+* The first line of a run counts the kinds whose workflow asks approvals and the versions it checks. The operator compares them with
   what the repository holds: a clone with only some of its tags passes with a lower number.
 
 The operator runs the check on a clone with the whole history and all tags. That is the mirror clone the verification
 of `git-store` uses
 (xref:../git-store/doc/usage.adoc#_verify_signatures_and_anchors_from_ci[Using `git-store`, Verify signatures and anchors from CI]).
 
-*The two checks together.* The rule reads who performed a transition from the trailers of commits. A commit without a
+*The two checks together.* The check reads who saved and who approved from the trailers of commits. A commit without a
 valid signature may name anybody, so the result of `VerifyFourEyes` holds only for commits whose signatures were
 verified. The operator gives it the file of the allowed signers (`--allowed-signers <file>`), the one
-`VerifySignatures` gets: the run then reports every version whose rule read a commit without a valid signature as
-`UNVERIFIED` and exits `1`; a version that breaks the rule is reported as `SAME_PERSON` whatever its signatures
-say, and not as `UNVERIFIED`. Without the option it says on standard error that it read no signature, and its exit code
+`VerifySignatures` gets: the run then reports every version whose check read a commit without a valid signature as
+`UNVERIFIED` and exits `1`; a version with a problem of its own, such as `EDITOR_MISSING`, is reported with that problem
+whatever its signatures say, and not as `UNVERIFIED`. Without the option it says on standard error that it read no signature, and its exit code
 `0` says nothing about a commit pushed past the store. `VerifySignatures` stays a job of its own: it reads every
-reference it is given, `VerifyFourEyes` only what the rule of a version read.
+reference it is given, `VerifyFourEyes` only what the check of a version read.
 
 *Where the signers come from.* The file of the allowed signers comes from the trusted CI configuration: a secret, a
 pinned file or the protected base branch. It never comes from the checkout of the repository under verification,
@@ -492,7 +494,7 @@ ends.
 
 |Write the documents of `git-forms` through `DocumentTransitions` and `Attachments` only.
 |application
-|A save through `StoreWriter` checks no frozen state, no distinct performers, no right and no reviewed commit.
+|A save through `StoreWriter` checks no frozen state, no review, no right and no reviewed revision.
 |xref:../git-forms/doc/usage.adoc#_limits[Using `git-forms`, Limits]
 
 |Pass `Catalogs.saveStep()` with every save of a catalog.

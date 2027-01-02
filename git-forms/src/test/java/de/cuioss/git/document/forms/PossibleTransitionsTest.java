@@ -453,7 +453,7 @@ class PossibleTransitionsTest {
                         false, false, NO, null), "not granted without a reason"),
                 () -> assertThrows(IllegalArgumentException.class, () -> new PossibleTransitions.Entry("a", "b", null,
                         false, false, NO, PossibleTransitions.Reason.CHECK_UNDECIDED), "an undecided check is unknown"),
-                () -> assertEquals(List.of(NO, UNKNOWN, NO), Stream.of(PossibleTransitions.Reason.values())
+                () -> assertEquals(List.of(NO, UNKNOWN, NO, NO, NO, NO), Stream.of(PossibleTransitions.Reason.values())
                         .map(PossibleTransitions.Reason::granted).toList(), "what each reason says"));
     }
 }

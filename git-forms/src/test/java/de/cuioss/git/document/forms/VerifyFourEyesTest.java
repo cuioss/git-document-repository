@@ -397,8 +397,13 @@ class VerifyFourEyesTest {
         seedMain(remote);
         var key = document();
         String part = directory(key) + "parts/triage.yaml";
-        var staged = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(), schema(),
-                TestWorkflow.of(IntegrityFixtures.REVIEWED_ONCE, "stages:\n  - { name: triage, part: triage }\n"),
+        // not applicable before the part is there, so the submit leaves no stage open
+        String stages = """
+                stages:
+                  - { name: triage, part: triage, when: { field: /triage/relevant, equals: true } }
+                """;
+        var staged = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(),
+                StageOperationsTest.schema(), TestWorkflow.of(IntegrityFixtures.REVIEWED_ONCE, stages),
                 DocumentTransitionsTest.template());
         try (var fixture = DocumentTransitionsTest.open(temp, remote, staged, new TestSigning(Integer.MAX_VALUE))) {
             submitted(fixture, key);
@@ -415,8 +420,11 @@ class VerifyFourEyesTest {
         }
         String withStages = configuration("staged", PER_DOCUMENT + "    stages: workflows/stages.yaml\n",
                 IntegrityFixtures.REVIEWED_ONCE);
-        Files.writeString(Path.of(withStages, "workflows/stages.yaml"), "stages:\n  - { name: triage, part: triage }\n");
+        Files.writeString(Path.of(withStages, "workflows/stages.yaml"), stages);
         String unstaged = configuration("unstaged", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE);
+        for (String directory : List.of(withStages, unstaged)) {
+            Files.writeString(Path.of(directory, "schemas/item.schema.json"), StageOperationsTest.SCHEMA);
+        }
 
         var ran = run(gitDir(remote), withStages, ALIAS);
         var withoutStages = run(gitDir(remote), unstaged, ALIAS);

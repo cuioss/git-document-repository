@@ -290,11 +290,13 @@ Kinds and data: `KindConfiguration` (reads `kinds.yaml`), `FormSchema`, `SchemaV
 `report.adoc`; the first save of a new entry moves the directory of its draft's ULID to that of its number. The
 directory `gdr/` of a document or entry is reserved to the library (`DocumentLayout.RESERVED_DIRECTORY`, `reserved`,
 the one rule `isReserved`; GDR-FORMS-3, ADR 0019) and holds the status `gdr/status.yaml`: no call writes below it
-(`MALFORMED` naming no path, at the three points of `OwnFiles`), a file below it is no content (for the right of a
-state, a reviewed commit of a numbered entry, `distinct-from editors` and `VerifyFourEyes`; the history these two read
-counts the commit of a transition, which changes the status), the index reads the
+(`MALFORMED` naming no path, at the three points of `OwnFiles`), a file below it is no content (for the right to
+change the content, a reviewed revision, the list of the persons who saved and `VerifyFourEyes`), the index reads the
 status alone there, and a new entry takes it along to its number. The status (package-private `DocumentStatus`, at
-most 4,096 bytes) names the unit of the workflow as `<id>@<version>` and the state; the per-attempt step of a
+most 65,536 bytes; a save that would write a longer one is `MALFORMED`) names the unit of the engine as `<id>@<version>` and
+its state, the one open call `calls` while a review is open, and `editors`, the pseudonyms of the persons whose saves changed
+content since the last version. The state of a document in review is the calling state, for every reader. The verdicts of
+a review are `gdr/reviews/<ulid>.yaml`; the per-attempt step of a
 transition or a stage operation alone writes it, every reader of the state reads it, and a document without one is in
 the initial state. A status that cannot be decoded, or is larger, is `MALFORMED` naming the file and the rule. The
 library writes into the data only under the reserved key `gdr` (`kind`, `files`, in a part `completion`),
@@ -378,17 +380,18 @@ closing record allocates and closes nothing (`MALFORMED`), and the entries a rep
 transitions. Closing the earlier repository and wiring the definitions is the application's. The main classes take the path of an alias as the option `--path <path>` (package-private `PathOption`) and read the root without it; their options stand before the arguments in any order. The states and transitions of a workflow are a unit of the workflow engine `de.cuioss:workflow-core`
 (`0.1.0-SNAPSHOT`, module `de.cuioss.workflow`, required transitively; ADR 0019), which reads, verifies and runs it.
 One unit serves the library and the application (ADR 0016). `DocumentDialect` holds its words: the scope `document`,
-the relation `next`, the action `doc.perform` with the outcome `performed`, and the clauses `finalized`, `frozen`
-and `notify` on a state, `mechanism`, `step-up`, `right` and `distinct-from` on a transition and
-`reopen-on-save` in the header. `DocumentDialect.extendedBy` adds clauses of an application as `ClauseSpec` of the
+the relation `next`, the actions `doc.perform` with the outcome `performed` and `doc.reopen` with `reopened`, the call of
+the shipped unit `document.review(approvals = 0|1|2)` with the ends `finalized` and `withdrawn` on at most one state, and the
+clauses `finalized`, `frozen`, `notify` and, on the state that calls, `review-right <act> <right>`, and `mechanism`,
+`step-up` and `right` on a transition. `DocumentDialect.extendedBy` adds clauses of an application as `ClauseSpec` of the
 engine (`MALFORMED` with the detail `dialect:` and the rules of the engine for a keyword it does not take), which
 `DocumentUnits.stateClauses` and `transitionClauses` return and the library never interprets. `DocumentUnits.parse`
 reads a unit text of at most 1 MiB (`MAX_FILE_BYTES`) in the standard or in a given dialect, and `defaultUnits()` is
 the default unit; a text the parser, the verifier of the engine or a rule of the library (`document.*`) refuses is
 `MALFORMED`, each finding as `<file>:<line>:<column>: <rule>`, at most five. A transition has an id of at most 255
 characters, unique in the unit (one starting with `gdr-` is refused; the id `save` is reserved for the transition
-that saves the content of its state, a self-loop on `save` without `step-up yes` and `distinct-from`, once in each
-state, `DocumentUnits.save(state)`), `start` names the initial state, `step-up yes`
+that saves the content of its state, on `save` without `step-up yes`, once in each state, a self-loop and in a finalized
+state the reopening, `DocumentUnits.save(state)`; the acts of a called review are transitions of the calling state), `start` names the initial state, `step-up yes`
 requires identity verification, a transition without `mechanism` is a `finalize` into a state marked `finalized` and a
 `save` otherwise, and a state may carry `notify <team>/<role>` (`DocumentUnits.notify`, never interpreted; team and
 role each a name or a catalog reference). `StageSet.parse` reads the stages and deadlines of a workflow from a YAML
@@ -399,34 +402,38 @@ is a name the application's `AccessCheck` decides, asked before the verifier and
 is refused on loading). The right of the transition `save` of the current state is asked as well for a call of
 another transition or of a stage operation that changes the content, with its edits or from the caller's draft, and
 by `Attachments.attach` and `detach`; in a state without that transition these are `TRANSITION_REFUSED`
-(`content: the current state offers no save`), nothing written. Rules for every writer, each off unless declared and checked on every attempt of a save: a state marked
+(`content: the current state offers no save`), nothing written. Rules for every writer, checked on every attempt of a save: a state marked
 `frozen` refuses every transition, stage operation and attached file (`DOCUMENT_FROZEN`, GDR-FORMS-17);
-`reopen-on-save <state>` adds the transition `gdr-reopen` (`DocumentUnits.REOPEN_ID`) for the first save of a finalized
-document (GDR-FORMS-18); `Change.reviewed(commitId)` binds a call to the commit its reviewer saw
-(`CHANGED_SINCE_REVIEW`, GDR-FORMS-19); `distinct-from` on a transition lists transitions and `editors` whose
-performers may not perform it (`SAME_PERSON`, GDR-FORMS-20), counted since the last version and, for a transition that
-leaves a finalized state, since the version before it, a listed transition on `save` that changes nothing is
-refused (`NOTHING_RECORDED`), and the main class
-`+VerifyFourEyes [--path <path>]... [--clause <place>:<keyword>]... [--since <commit>] [--allowed-signers <file>] <git-dir> <configuration-dir> <alias>+` reports the versions that break it, in
-their version commit or in a commit between two versions that names a transition with the rule, by the
+the transition `save` of a finalized state reopens the document into the state editing starts in, with or without a change,
+and nothing else changes the content of a finalized document (GDR-FORMS-18); `Change.ofRevision(revision)` binds a call to
+the content its reviewer saw, the digest `DocumentTransitions.revision(key)` answers, and `Change.reviewed(commitId)` to a
+commit in the history of the tip that holds it (`CHANGED_SINCE_REVIEW`, GDR-FORMS-19); the review (GDR-FORMS-20) has the acts
+`save`, `approve`, `changes`, `finalize` (with identity verification) and `withdraw`: a verdict names the revision and may
+carry a note of at most 10,000 characters, is refused to a person on the list of those who saved (`SAME_PERSON`) and for a
+second time on one revision (`VERDICT_GIVEN`), and a finalize takes the approvals of its revision by persons not on the
+list (`APPROVALS_MISSING`) and no request for changes, also with no approval asked (`CHANGES_REQUESTED`);
+`DocumentTransitions.reviews(key)` returns the verdicts as `ReviewRecord`, which a reopening deletes. The main class
+`+VerifyFourEyes [--path <path>]... [--clause <place>:<keyword>]... [--since <commit>] [--allowed-signers <file>] <git-dir> <configuration-dir> <alias>+` holds the list and the verdicts of every version against the trailers `Actor` of its commits and prints
+`<reference> <version commit> <problem> <transition>` for `EDITOR_MISSING`, `REVIEWER_UNKNOWN`, `APPROVALS_MISSING`,
+`CHANGES_REQUESTED` and `UNREADABLE`, by the
 workflow as configured when it runs; it takes `--path` once per path of the alias in the repository, as after a
 rollover to a further path, and checks a version at the one path its version commit holds its document below; it also
 reports every tag of the name of a version that is none (`NOT_A_VERSION`)
 and every version whose version commit holds no file of its document at a path of the run, or holds it below several
 of them, and exits `1` for each. It passes only what it saw: a repository with a shallow boundary ends it with `2`
 (`INCOMPLETE git-dir: history is shallow`), its first line on standard output is `kinds=<n> versions=<n>` (the kinds
-with the rule and the versions of them it checks, with `--since` followed by `left-out=<n>`, the versions left out), a
-run over kinds with the rule that finds no version of any of them prints `INCOMPLETE versions: no version to check` and ends with
-`2`, or with `1` when it has a finding, and an alias without a kind with the
-rule ends with `0` and `kinds=0 versions=0`. With `--allowed-signers <file>`, a file from the trusted CI
+whose workflow asks approvals and the versions of them it checks, with `--since` followed by `left-out=<n>`, the versions left out), a
+run over such kinds that finds no version of any of them prints `INCOMPLETE versions: no version to check` and ends with
+`2`, or with `1` when it has a finding (one kind without a version is named as `INCOMPLETE <kind>` and changes no exit
+code), and an alias without such a kind ends with `0` and `kinds=0 versions=0`. With `--allowed-signers <file>`, a file from the trusted CI
 configuration and never from the checkout, it verifies `main` once when it has a version to check (`SignatureVerification` of `git-store`) and
-reports a version whose rule read a commit without a valid signature, the version commit included, as
-`<reference> <version commit> UNVERIFIED <transition>` with the exit code `1`; a version that breaks the rule stays
-`SAME_PERSON`. Without the option it prints on standard error that it read no signature. It reads the commits of a
+reports a version whose check read a commit without a valid signature, the version commit included, as
+`<reference> <version commit> UNVERIFIED <transition>` with the exit code `1`; a version with a problem of its
+own is reported with that alone. Without the option it prints on standard error that it read no signature. It reads the commits of a
 version once per bounding version (`VersionHistory.read`). A tag or a branch whose reference file is no reference ends `VerifyFourEyes` and
 `ListDocuments` with `2` (`FAILED read` or `FAILED repository not readable`, the checked listing of `git-core`), as
 does a `main` whose reference file is no reference, by the checked lookup.
-What a version is, the rule and the check read from `VersionTags` of `git-store`. The main classes read a unit in
+What a version is, the transitions and the check read from `VersionTags` of `git-store`. The main classes read a unit in
 the standard dialect with the clauses of the application a run declares: `--clause <place>:<keyword>`, with the place
 `header`, `state` or `act`, once per clause, read with any value; a public `run` of each class takes a
 `DocumentDialect` instead. A unit with a clause nobody declared is `MALFORMED` and ends the run with `2`, and so does
@@ -449,7 +456,8 @@ version that cannot be decoded neither ends nor dates the time in a state;
 known to be current only (`UNAVAILABLE` otherwise, as the search); the documents
 with a due deadline are a search. A finalize left unfinished is resumed only by
 the transition its entering commit names in the trailer `Transition`; a finalize is complete when a version holds
-that entering commit, and a completed one is not performed again after a save within the finalized state
+that entering commit; a finalize that only completed an earlier one finalizes its own saved state in the same call, and is
+`SAVED_NOT_FINALIZED` only when no version holds it then. A completed one is not performed again after a save within the finalized state
 (`TRANSITION_REFUSED`). A key of a numbered kind that is no ULID and names no entry, neither on the tip of the
 collection branch nor on `main`, is refused as the passed-on `NOT_FOUND` before anything is written and on every attempt
 (GDR-FORMS-9). `DocumentTransitions` runs a transition or a
@@ -458,7 +466,7 @@ stages, template)`, which returns a deadline whose state the unit does not have 
 match the schema or the template as `MALFORMED`, as it does a `when` of a stage or a deadline that can never hold, since it needs a field the
 structure of the schema rules out (`Condition.canHold`, `SchemaFields.reaches`; an object that permits further properties rules out none of its own); its `possible(caller, key)` answers the transitions the engine offers from the current
 state, each `granted` as `YES`, `NO` or `UNKNOWN` with the `reason` when not (`RIGHT_DENIED`, `CHECK_UNDECIDED`,
-`PERFORMER_EXCLUDED`), and `editable` as what it says of the transition `save` (`PossibleTransitions`); a check that
+`SAVED_CONTENT`, `VERDICT_GIVEN`, `CHANGES_REQUESTED`, `APPROVALS_MISSING`), and `editable` as what it says of the transition `save` (`PossibleTransitions`); a check that
 cannot decide a right fails nothing and a document that cannot be read does; and its save and version commits carry the
 trailer `Transition: <id>` or `Stage: <stage> complete|reopen` after `Actor`, both keys reserved by `git-store`.
 `OutputCheck.check` of a kind with a template refuses a document that records another kind (`MALFORMED`); a kind

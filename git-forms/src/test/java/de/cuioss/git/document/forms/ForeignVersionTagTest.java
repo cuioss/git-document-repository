@@ -123,7 +123,7 @@ class ForeignVersionTagTest {
             assertAll(
                     () -> assertEquals(SAME_PERSON, approvedByAuthor, "the author still saved since the last version"),
                     () -> assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, List.of(reported),
-                                    List.of("INCOMPLETE item: no version to check",
+                                    List.of("INCOMPLETE " + kind.id() + ": no version to check",
                                             VerifyFourEyes.NO_VERSION)), fourEyes,
                             "VerifyFourEyes reports the tag, says that it found no version and exits 1"),
                     () -> assertEquals(VerifyAnchors.FINDINGS, anchors.code(), "VerifyAnchors exits 1"),

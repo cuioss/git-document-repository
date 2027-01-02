@@ -502,8 +502,8 @@ final class TransitionRunner {
      * Admits a transition found in the current state: the form of what it names as reviewed (GDR-FORMS-19), the refusal of
      * changed content in a state without the transition {@code save}, its own right, then the right of that
      * transition when the call saves changed content, then, on the clone and before the verifier,
-     * the files the draft of the caller changes (GDR-FORMS-22), the reviewed commit and the conditions of the
-     * review (GDR-FORMS-20), which the save checks again on every attempt.
+     * the files the draft of the caller changes (GDR-FORMS-22), the reviewed revision and, when the clone holds what the
+     * call names, the conditions of the review (GDR-FORMS-20). The save checks them again on every attempt.
      *
      * @param invocation the caller, its pseudonym and the key of the call
      * @param found      the transition
@@ -535,7 +535,7 @@ final class TransitionRunner {
             if (barred.isEmpty()) {
                 barred = context.guards().movedOn(key, change, tip);
             }
-            if (barred.isEmpty()) {
+            if (barred.isEmpty() && context.guards().decides(key, change, tip)) {
                 barred = context.guards().unreviewed(found, pseudonym, key, tip);
             }
         } catch (ReadFailure e) {

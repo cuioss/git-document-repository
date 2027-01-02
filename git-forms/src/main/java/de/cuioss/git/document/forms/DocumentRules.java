@@ -61,7 +61,8 @@ final class DocumentRules {
     static final String ROUTE_TARGET = "document.route-target";
 
     /**
-     * A transition id that another transition of the unit or its review has, or that is longer than allowed. The id
+     * A transition id that another transition of the unit or its review has, with the reserved prefix
+     * {@value DocumentUnits#RESERVED_ID_PREFIX} or longer than allowed. The id
      * {@value DocumentUnits#SAVE_ID} may stand in several states.
      */
     static final String TRANSITION_ID = "document.transition-id";
@@ -344,6 +345,9 @@ final class DocumentRules {
     private static void transitionId(Act act, Set<String> seen, Found found) {
         if (act.id().length() > DocumentUnits.MAX_NAME_LENGTH) {
             found.at(act.location(), "The id of a transition is too long");
+        }
+        if (act.id().startsWith(DocumentUnits.RESERVED_ID_PREFIX)) {
+            found.at(act.location(), "The prefix of the id of a transition is reserved");
         }
         if (!DocumentUnits.SAVE_ID.equals(act.id()) && !seen.add(act.id())) {
             found.at(act.location(), "The id of a transition is unique in the unit");

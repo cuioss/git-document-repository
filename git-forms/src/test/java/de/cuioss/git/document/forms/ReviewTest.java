@@ -385,8 +385,14 @@ class ReviewTest {
             var toAuthor = reasons(fixture, AUTHOR, key);
             performed(act(fixture, REVIEWER, key, "changes"));
             var toReviewer = reasons(fixture, REVIEWER, key);
+            var byAuthor = act(fixture, AUTHOR, key, "approve");
+            var byReviewer = act(fixture, REVIEWER, key, "approve");
+            var finalized = act(fixture, REVIEWER, key, "finalize");
 
             assertAll(
+                    () -> assertEquals(SAVED_CONTENT, byAuthor, "the call of who saved"),
+                    () -> assertEquals(VERDICT_GIVEN, byReviewer, "the call of who gave a verdict"),
+                    () -> assertEquals(CHANGES_REQUESTED, finalized, "the call of the finalize"),
                     () -> assertEquals(expected(null, Reason.SAVED_CONTENT, Reason.SAVED_CONTENT,
                             Reason.APPROVALS_MISSING, null), toAuthor, "to who saved"),
                     () -> assertEquals(expected(null, Reason.VERDICT_GIVEN, Reason.VERDICT_GIVEN,

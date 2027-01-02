@@ -213,7 +213,7 @@ class AttachmentsTest {
                                     "name", "Offer 2026 (final).PDF", "media-type", PDF, "size",
                                     (long) CONTENT.length))), document.get("gdr"),
                             "the entry is stored under gdr.files, beside the kind"),
-                    () -> assertEquals(new String(TestWorkflow.status("review"), StandardCharsets.UTF_8),
+                    () -> assertEquals(new String(TestWorkflow.status("review", "p-author"), StandardCharsets.UTF_8),
                             onBranch.get(TestWorkflow.statusPath(directory(key) + DocumentLayout.DOCUMENT_FILE)),
                             "the state of the save lies in the status"),
                     () -> assertArrayEquals(CONTENT, fromBranch, "opened at the target branch"));

@@ -633,6 +633,21 @@ final class TransitionGuards {
     }
 
     /**
+     * Whether the clone decides the conditions of the review for a call: it names nothing, or the clone holds what it
+     * names. A clone at another revision may be behind the remote, so it refuses nobody for the verdicts it holds; the
+     * save compares the revision first and then decides on the tip it commits on.
+     *
+     * @param key    the document or entry
+     * @param change the revision and the commit the call names, each of which may be absent
+     * @param tip    the full id of the tip of the clone, or {@code null} for an absent branch
+     * @return whether the conditions are read from the clone
+     * @throws ReadFailure for an I/O failure while reading the clone
+     */
+    boolean decides(DocumentKey key, Change change, @Nullable String tip) {
+        return !change.namesReview() || tip != null && holdsReviewed(key, change, tip);
+    }
+
+    /**
      * Whether a resumed finalize finalizes what a reviewer saw (GDR-FORMS-19): the commit that entered the state was
      * saved onto the reviewed content and changed none of it ({@link ContentChange}), as the save of a finalize that
      * follows a review does and the save of one without may not, and the tip holds the revision of that commit.

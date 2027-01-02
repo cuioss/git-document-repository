@@ -113,10 +113,11 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
 * A workflow must declare its states, under its own names, and the allowed transitions, as a unit of the shared
   workflow engine. The unit must name its start state, which is the initial state of a document.
 * One unit must serve the library and the application: every transition must be identified by an `id` that is unique
-  within the unit, except the id `save`. That id is reserved for the transition that saves the content of its state:
-  it must lead back to its own state by the mechanism `save`, must neither require identity verification
-  (<<GDR-FORMS-7>>) nor name performers it excludes (<<GDR-FORMS-20>>), and may stand once in each state. A unit that declares
-  it otherwise must be refused on loading. A value of the application on a state or a transition must be a clause that an extension of the
+  within the unit, except the id `save`. That id is reserved for the transition that saves the content of its state: it
+  must run on the mechanism `save`, must not require identity verification (<<GDR-FORMS-7>>) and may stand once in each
+  state. It must lead back to its own state, and in a finalized state to one that is not finalized (<<GDR-FORMS-18>>). A unit
+  that declares it otherwise must be refused on loading. The acts of a review the unit calls (<<GDR-FORMS-20>>) count as
+  transitions of the unit. A value of the application on a state or a transition must be a clause that an extension of the
   dialect declares; every other unknown word must be refused on loading. An id that starts with `gdr-` is reserved
   for the library and must be refused on loading.
 * Stages and deadlines must be declared in a file of their own. There a key that starts with `x-` must be kept for
@@ -164,6 +165,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
 * A finalize whose save succeeded and whose version was not created must be completed by performing the same
   transition again, and by no other transition: the commit that entered the state must name the performed
   transition.
+* A finalize that only completes an earlier one of the document must finalize its own saved state as well, so that both
+  versions exist. When no version holds its saved state after that, the outcome must be saved, not finalized.
 * A finalize must count as complete when a version (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]) holds the commit
   that entered the state. A completed finalize must not be performed again: after a save within the finalized state, a
   stage operation or a transition that stays there, the same transition must be refused with the outcome transition
@@ -171,8 +174,9 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
 * The library must answer, for a document and a user, the transitions the engine offers from the document's current
   state, each with its id, the state it enters, its right, whether it requires identity verification, whether it
   finalizes, and whether the user may perform it: yes, no or unknown. A transition that is not granted must carry
-  its reason, one of a closed set: the right is denied, the access check could not decide, or a rule on its
-  performer excludes the user (<<GDR-FORMS-20>>). An access check that cannot decide a right must not fail the
+  its reason, one of a closed set: the right is denied, the access check could not decide, or a condition of the review
+  refuses it (<<GDR-FORMS-20>>): the user saved content, the user has given a verdict, changes are requested or approvals
+  are missing. An access check that cannot decide a right must not fail the
   answer: the transitions of that right must be unknown and every other decided. A document that cannot be read
   must fail it. The answer must say for the document whether the user may change the content, which is what it says
   about the transition `save` of the state, and whether the document is frozen (<<GDR-FORMS-17>>). It must be
@@ -455,20 +459,20 @@ the name of the outcome is the owner's decision of 2026-12-08.
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-17[GDR-FORMS-17].
 
 [#GDR-FORMS-18]
-== GDR-FORMS-18: Reopen on Save
+== GDR-FORMS-18: Reopening a Finalized Document
 
-Source: xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016];
-the reserved prefix `gdr-` and the next version number are the owner's decisions of 2026-12-08.
+Source: xref:../adr/0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc#_reopening_is_the_act_save[ADR-0019,
+Reopening is the act save]; the next version number is the owner's decision of 2026-12-08.
 
-* A workflow must be able to name the state a finalized document returns to with its next save, a state that is not
-  finalized, with the clause `reopen-on-save` of the unit.
-* In such a workflow the first save of a document in a finalized state that is not frozen must move it to that state
-  in the same commit as the saved content.
-* That commit must carry the transition id `gdr-reopen`, which no workflow may declare (<<GDR-FORMS-5>>).
-* That save must ask the right of the transition `save` of the state the document returns to. A workflow whose
-  clause names a state without that transition must be refused on loading.
-* No other save may leave such a document finalized: a stage operation on it must be refused until it is reopened,
-  and a workflow that declares a save from a finalized state into a finalized state must be refused on loading.
+* A finalized document must be reopened by the transition `save` of its finalized state, routed to the state editing
+  starts in, a state that is not finalized.
+* That save must move the document to that state in the same commit as the saved content, and it must reopen the
+  document also when it saves no changed content.
+* It must ask the right that transition declares (<<GDR-FORMS-5>>), and require no identity verification.
+* A finalized state without that transition must take no changed content. A frozen state (<<GDR-FORMS-17>>) must not
+  have it.
+* No other save may keep the content of such a document finalized: a stage operation on it must be refused until it is
+  reopened.
 * The next finalize of the document must give the next version.
 * A transition the workflow declares from a finalized state must stay valid beside it.
 
@@ -477,53 +481,68 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-18[GDR-FORMS-18].
 [#GDR-FORMS-19]
 == GDR-FORMS-19: Reviewed Revision
 
-Source: xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016];
-the name of the outcome is the owner's decision of 2026-12-08.
+Source: xref:../adr/0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc#_a_review_compares_the_content_and_a_call_may_name_a_commit[ADR-0019,
+A review compares the content]; the name of the outcome is the owner's decision of 2026-12-08.
 
-* A transition that saves or finalizes must be able to take the id of the commit its reviewer saw.
-* Such a transition must be performed only while the document is as that commit holds it. A branch that moved on must
-  be refused with the outcome changed since review, naming no data, with nothing saved and no version created.
+* The module must give the revision of a document or entry: a digest over the content of its directory, the path, the
+  mode and the content of each file, without the reserved directory (<<GDR-FORMS-3>>), the reserved key and the
+  generated output. A renamed file and a changed mode must give another revision, the completion of a stage must not.
+* The file of the document must enter the revision by its data and not by its mode, since every save writes that file
+  again as a regular one.
+* A transition that saves or finalizes must be able to take the revision its reviewer saw, and in addition the id of a
+  commit.
+* Such a transition must be performed only while the document is at that revision. A tip with another one must be
+  refused with the outcome changed since review, naming no data, with nothing saved and no version created.
+* A named commit must lie in the history of the tip and hold the revision the call names; without a named revision, the
+  revision of the tip. Otherwise the call must be refused the same way.
 * The check must hold for the commit the transition writes: every attempt of its save must compare the tip it commits
   on, and the finalize must be pinned to the commit that save wrote.
 * Such a transition must save no content of its own.
 * A finalize of a reviewed revision whose version was not created must be completed only for the revision that was
   reviewed.
-* The branch of a numbered kind is shared by its entries and moves without an entry changing. There a commit that
-  changes only files below the reserved directory of the entry (<<GDR-FORMS-3>>) must leave the reviewed revision
-  valid, as a commit of another entry does.
+* A commit that changes no content of the document must leave the revision valid: a verdict, a change of the state, a
+  commit of the reserved directory, and the commit of another entry on the shared branch of a numbered kind.
 
 Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-19[GDR-FORMS-19].
 
 [#GDR-FORMS-20]
-== GDR-FORMS-20: Performer Distinct from Earlier Performers
+== GDR-FORMS-20: Review by Other Persons
 
-Source: xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016];
-the default, the name of the outcome and the limit of the check are the owner's decisions of 2026-12-08, the refusal
-of a save that records nothing the owner's decision of 2026-12-24.
+Source: xref:../adr/0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc#_separation_of_duties_is_the_atom_of_the_shipped_review_unit[ADR-0019,
+Separation of duties is the atom of the shipped review unit]; the limits of the check are the owner's decisions of
+2026-12-08, the rights of the acts and the default workflow those of 2027-01-01.
 
-* A transition must be able to declare the transitions whose performer must not perform it, with the clause
-  `distinct-from`, and with the word `editors` every author of a save since the last version. Without the declaration
-  nothing is checked.
-* Such a transition must be refused with the outcome same person when its performer is the author of the newest
-  commit since the last version that carries one of the declared transitions, or with `editors` the author of any save
-  since the last version. Nothing must be saved.
-* For a transition that leaves a finalized state the commits must count from the version before the one that state
-  made: the performers of the version the document is in must not perform it either.
-* The rule must hold for the commit the transition writes: every attempt of its save must apply it to the tip it
-  commits on.
-* The rule must be read from the repository alone: the author and the transition of a commit are its trailers
+* The module must ship a unit for the review, which a state of a workflow calls with the number of approvals a finalize
+  takes: none, one or two. Its acts are saving the content, an approval, a request for changes, the finalize and the
+  way back to editing. While the review is open the state of the document must stay the one that calls it, for every
+  reader of the state.
+* The workflow must be able to declare a right for each act of the review at the state that calls it. An act without
+  one must be open, and the library must name no right.
+* The status of a document must list every person whose save changed its content since the last version. The list must
+  start anew with the first change of content after a version. A list above its bound must refuse the save.
+* A verdict must be recorded in the reserved directory (<<GDR-FORMS-3>>): who gave it, when, which, the revision it was
+  given on (<<GDR-FORMS-19>>) and an optional note. It must name that revision, or a commit that holds it. The module
+  must return the verdicts of a document.
+* A person the list names, and one who has given a verdict on the revision, must give none, each refused with an outcome
+  of its own.
+* A finalize must need the approvals of that many persons the list does not name, each for the revision it finalizes.
+  An approval of an earlier revision must not count, nor one of a person who saved content after it, also when a later
+  save restores the approved content.
+* A request for changes of the revision must refuse its finalize, whatever number of approvals the workflow asks, until
+  the content changes. The two refusals must have outcomes of their own.
+* Two verdicts given at the same time must both be recorded, or the later one refused with a reason.
+* The query of the possible transitions must give the reason for each refusal (<<GDR-FORMS-5>>).
+* The conditions must hold for the commit an act writes: every attempt of its save must read the tip it commits on, and
+  a finalize that is completed later the tip it finalizes.
+* The note must reach no log line, outcome, detail or commit message (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
+* A check must hold every version in the history of a repository whose workflow asks at least one approval against its
+  commits, and run from CI without the application. It must report a list that leaves out the author of a commit that
+  changed content since the version before, a record of a verdict that no commit of the person it names brought in, and
+  a version whose revision lacks an approval or has a request for changes. The authors are the trailers of the commits
   (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
-* A commit that changes only files below the reserved directory of a document (<<GDR-FORMS-3>>) must be the save of
-  no editor, for the rule and for its check.
-* A transition on `save` that another one declares must be refused with the outcome nothing recorded when its save
-  changes nothing, since no commit would then name its performer. The same transition with a change must be performed.
-* A check must report every version in the history of a repository whose performer its workflow's rule names, and run
-  from CI without the application. It must read only the workflows that declare the rule. It must apply the rule to
-  every commit between two versions that names a transition with the declaration, on `save` or on `finalize`, and
-  not to the version commit alone.
 * What a version is must be decided by the rule of the store (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]), for the
-  transition and for the check alike: a Git tag that has the name of a version and is none must end no range of
-  commits the rule reads.
+  list and for the check alike: a Git tag that has the name of a version and is none must end no range of commits they
+  read.
 * The check must report every such tag of the kinds it checks, and every version it could not check because its
   version commit holds no file of the document at a path of the run. Either must end the run with the exit code of
   a version that breaks the rule.
@@ -537,7 +556,8 @@ of a save that records nothing the owner's decision of 2026-12-24.
   such clause for a run, and a clause nobody declared must still refuse the unit.
 * The check must pass only what it saw. It must refuse a repository with a shallow boundary. It must tell how many
   kinds with the rule and how many versions it checks, and how many versions it left out for the commit from which
-  the rule holds. A run over kinds with the rule that finds no version of any of them must not end as a passed check.
+  the rule holds, and name each kind with the rule that has no version. A run over kinds with the rule that finds no
+  version of any of them must not end as a passed check.
 * Given the allowed signers, the check must report every version whose rule read a commit without a valid signature
   (xref:git-store.adoc#GDR-STORE-26[GDR-STORE-26]), the version commit included, with the exit code of a version
   that breaks the rule; a version that breaks the rule must be reported as breaking it, whatever its signatures say.

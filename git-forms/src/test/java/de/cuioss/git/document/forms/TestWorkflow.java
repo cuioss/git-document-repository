@@ -145,9 +145,9 @@ record TestWorkflow(DocumentUnits units, StageSet stages) {
     }
 
     /** The content of the status of a document in a state of a unit of the id {@value #UNIT_ID}, version 1. */
-    static byte[] status(String state) {
+    static byte[] status(String state, String... editors) {
         return DocumentStatus.encode(new DocumentStatus.Held(
-                new Instance(new UnitRef(UNIT_ID, 1), state, List.of()), List.of()));
+                new Instance(new UnitRef(UNIT_ID, 1), state, List.of()), List.of(editors)));
     }
 
     /** The path of the status of a document or entry from the path of its file. */

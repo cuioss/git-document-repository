@@ -84,13 +84,13 @@ class ReviewUnitTest {
     static Stream<Arguments> refused() {
         String submit = "    link next submit [noop] ()\n";
         return Stream.of(
-                Arguments.of("three approvals", REVIEWED.replace("approvals = 2", "approvals = 3"), "call ",
+                Arguments.of("three approvals", REVIEWED.replace("approvals = 2", "approvals = 3"), "state review",
                         "verify.calls"),
-                Arguments.of("a call without the approvals", REVIEWED.replace("(approvals = 2)", "()"), "call ",
+                Arguments.of("a call without the approvals", REVIEWED.replace("(approvals = 2)", "()"), "state review",
                         "verify.calls"),
-                Arguments.of("an unknown unit", REVIEWED.replace("document.review", "document.other"), "call ",
+                Arguments.of("an unknown unit", REVIEWED.replace("document.review", "document.other"), "state review",
                         "verify.calls"),
-                Arguments.of("an end without a route", REVIEWED.replace("        withdrawn -> draft\n", ""), "call ",
+                Arguments.of("an end without a route", REVIEWED.replace("        withdrawn -> draft\n", ""), "state review",
                         "verify.calls"),
                 Arguments.of("a finalize into a state that is not finalized",
                         REVIEWED.replace("finalized -> approved", "finalized -> draft"), "state review",
@@ -134,7 +134,7 @@ class ReviewUnitTest {
                         "    review-right approve\n" + CALL), "review-right", "document.clause"),
                 Arguments.of("two rights of one act", REVIEWED.replace(CALL,
                                 "    review-right approve a\n    review-right approve b\n" + CALL), "review-right approve b",
-                        "document.clause"),
+                        "document.clause-once"),
                 Arguments.of("a reopening by another transition", REVIEWED.replace("state approved\n    finalized\n"
                         + "    link next save", "state approved\n    finalized\n    link next revise"),
                         "link next revise", "document.save"),

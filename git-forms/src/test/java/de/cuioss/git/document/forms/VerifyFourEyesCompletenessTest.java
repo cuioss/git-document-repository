@@ -177,7 +177,7 @@ class VerifyFourEyesCompletenessTest {
                         "the whole clone finds the version nobody approved"),
                 () -> assertEquals(new Ran(2, List.of(), List.of(SHALLOW)), onShallow,
                         "a history behind a shallow boundary was not read"),
-                () -> assertEquals(new Ran(2, List.of("kinds=1 versions=0"), List.of(NOT_READ, NO_VERSION_OF_ITEM, NO_VERSION)),
+                () -> assertEquals(new Ran(2, List.of("kinds=1 versions=0"), List.of(NO_VERSION_OF_ITEM, NOT_READ, NO_VERSION)),
                         withoutTags, "a clone without tags holds no version to check"));
     }
 
@@ -197,7 +197,7 @@ class VerifyFourEyesCompletenessTest {
         var ran = run(gitDir(remote), ruled(), ALIAS);
 
         assertEquals(new Ran(1, List.of("kinds=1 versions=0", foreign + " " + submit + " NOT_A_VERSION"),
-                List.of(NOT_READ, NO_VERSION_OF_ITEM, NO_VERSION)), ran, "the finding, and the line of a run without a version");
+                List.of(NO_VERSION_OF_ITEM, NOT_READ, NO_VERSION)), ran, "the finding, and the line of a run without a version");
     }
 
     /**

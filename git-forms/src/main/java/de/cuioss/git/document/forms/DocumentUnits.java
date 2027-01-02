@@ -109,6 +109,9 @@ public final class DocumentUnits {
     /** The largest unit text the loader reads, in bytes (1 MiB), the bound of the other files of the configuration. */
     public static final int MAX_FILE_BYTES = KindConfiguration.MAX_FILE_BYTES;
 
+    /** The prefix of a transition id that is reserved for the library: no unit declares one. */
+    public static final String RESERVED_ID_PREFIX = "gdr-";
+
     /**
      * The id of the transition that saves the content of a document in its state (GDR-FORMS-5): an act that stays in
      * its state on the mechanism {@code save}, or reopens a finalized document (GDR-FORMS-18). It may stand once in each
