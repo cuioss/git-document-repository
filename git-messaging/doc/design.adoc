@@ -53,8 +53,8 @@ no requirement asks for:
 * *The fallback chain passes two kinds of step*: a type without a mapped channel and a type the recipient has no
   contact of. The requested type itself is of the second kind.
 * *A requested type whose own channel was already called for the recipient is `DROPPED`, in either pass.* The type does
-  not fall back to a second channel. The report of the used type tells whether the recipient was reached. Two types on
-  one channel therefore give one call of the channel in whichever order the send names them.
+  not fall back to a second channel. The recipient's report with the same used type and another outcome tells
+  whether the recipient was reached. Two types on one channel therefore give one call of the channel in whichever order the send names them.
 * *A type named twice in `messaging.fallback` is `MALFORMED`.* The second entry could never deliver.
 * *`messaging.channels` may be absent.* Every requested type is then `NO_CHANNEL`. A consumer can open the messaging
   before it has a channel.
@@ -205,7 +205,13 @@ query and fragment`
   unreserved characters in a path, a query and a fragment, and the `/` between the pairs is valid in all three (link:https://www.rfc-editor.org/rfc/rfc3986#section-2.3[RFC 3986, 2.3]).
 * *An opaque URI is refused.* `mailto:{id}` has a scheme and no hierarchy; it is no link to a document.
 * *A hierarchical form does not make a script an address.* `javascript://%0aalert(1)` parses as a hierarchical URI, so
-  the three schemes are refused by name. Another scheme, such as `app:/documents/{id}`, is accepted without a host.
+  the three schemes are refused by name. Navigating to a `javascript:` URL runs its script
+  (link:https://html.spec.whatwg.org/multipage/browsing-the-web.html#the-javascript:-url-special-case[HTML, The
+  `javascript:` URL special case]), and a `data:` URL holds its content
+  (link:https://www.rfc-editor.org/rfc/rfc2397[RFC 2397]). `vbscript` is refused as a rule of this project. Another scheme, such as `app:/documents/{id}`, is accepted without a host.
+* *A web link names a host.* An `http` or `https` URI with an empty host is invalid
+  (link:https://www.rfc-editor.org/rfc/rfc9110#section-4.2.1[RFC 9110, 4.2.1 and 4.2.2]). The rule reads the authority
+  and not `URI.getHost()`, which is `null` for a name with an underscore.
 * *One set of rules for both directions.* `Delivery.linkRefusal(URI)` names the rule a link breaks. `open` applies it to
   the filled template. A channel can apply it to a link it reads back.
 * *A missing or blank template* is `messaging.link-template is missing` or `messaging.link-template is malformed`

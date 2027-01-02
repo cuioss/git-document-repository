@@ -104,6 +104,7 @@ Source: `MessageFileTest.isStable`.
 * *A text with an unpaired surrogate* has no UTF-8 form. Such a body is refused as `FAILED` before anything is written.
 * *A body or a link no send makes* is refused as `FAILED` as well, by `MessageBody.refusal()` and
   `Delivery.linkRefusal` of `git-messaging`. No search would return its file.
+* *A sender no send has*, one that is no pseudonym or is longer than 65,536 characters, is refused as `FAILED` too.
 * *A body, a typed link or a filled link of more than 65,536 characters* is refused the same way, and a file that holds one
   is no message. So the codec can always write and read a message, also with the key `done` added.
 

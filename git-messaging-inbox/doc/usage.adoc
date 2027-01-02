@@ -303,7 +303,8 @@ inbox again
 |another outcome |passed on from the person directory, the signature or the save
 (xref:../../git-store/doc/usage.adoc#_outcomes_and_how_to_handle_them[Using `git-store`]) |as for a save
 |`FAILED` of a delivery |a delivery of another type than `internal`, a body with an unpaired surrogate, a body or
-link of more than 65,536 characters, or a body or link no send makes |correct the mapping or the body
+link of more than 65,536 characters, a body or link no send makes, or a
+sender that is no pseudonym |correct the mapping, the body or the sender
 |===
 
 Log messages: xref:LogMessages.adoc[Log Messages for git-messaging-inbox].

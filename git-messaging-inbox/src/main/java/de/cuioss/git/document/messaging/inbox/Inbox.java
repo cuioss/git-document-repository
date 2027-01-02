@@ -111,6 +111,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
     /** The detail of a delivery with a text above the bound. */
     static final String TOO_LONG = "inbox: the body or its link is longer than " + MessageFile.MAX_LENGTH + " characters";
 
+    /** The detail of a delivery with a sender no send has, whose message no search would return. */
+    static final String SENDER_INVALID = "inbox: the sender is one no send has";
+
     /** The detail of a delivery with a body or a link no send makes, which no search would return. */
     static final String NOT_SENT = "inbox: the body or its link is one no send makes";
 
@@ -264,9 +267,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      *
      * @param delivery the delivery, of the form {@link Delivery.Internal}
      * @return a delivery made; {@link de.cuioss.git.document.messaging.MessagingOutcome#FAILED} for a delivery of
-     *         another form, a body with an unpaired surrogate, a body or a link of more than 65,536 characters, or a body
+     *         another form, a body with an unpaired surrogate, a body or a link of more than 65,536 characters, a body
      *         or a link {@code Messaging.send} never delivers ({@link MessageBody#refusal()},
-     *         {@link Delivery#linkRefusal}); or the outcome of the store passed on
+     *         {@link Delivery#linkRefusal}), or a sender that is no pseudonym; or the outcome of the store passed on
      * @throws NullPointerException if {@code delivery} is {@code null}
      */
     @Override
@@ -302,6 +305,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         }
         if (!MessageFile.isSendable(body, link)) {
             return ChannelResult.failed(NOT_SENT);
+        }
+        if (!MessageFile.isSender(sender)) {
+            return ChannelResult.failed(SENDER_INVALID);
         }
         StoreResult<DocumentKey> named = InboxWrites.newKey(COLLECTION, recipient);
         if (!named.isOk()) {

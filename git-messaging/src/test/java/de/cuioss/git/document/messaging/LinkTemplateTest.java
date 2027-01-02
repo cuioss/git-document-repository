@@ -103,6 +103,14 @@ class LinkTemplateTest {
         assertEquals(URI.create("https://app.example/register/note/N-0042"), link, "the document only");
     }
 
+    @Test
+    @DisplayName("GDR-MSG-4: a host with an underscore, which URI.getHost() does not name, is a host")
+    void acceptsAHostWithAnUnderscore() {
+        URI link = template("https://audit_app:8443/{id}").fill(new DocumentLink("register", "note", "N-0042"));
+
+        assertEquals(URI.create("https://audit_app:8443/N-0042"), link, "the link names its host");
+    }
+
     static Stream<Arguments> refused() {
         return Stream.of(
                 Arguments.of("https://app.example/{alias}/{kind}", LinkTemplate.NO_ID),

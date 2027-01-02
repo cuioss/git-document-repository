@@ -127,6 +127,11 @@ final class MessageFile {
         return body.refusal().isEmpty() && Delivery.linkRefusal(link).isEmpty() && isWithinBound(body, link);
     }
 
+    /** Tells whether a send can have this sender: a pseudonym within {@link #MAX_LENGTH}. */
+    static boolean isSender(String sender) {
+        return sender.length() <= MAX_LENGTH && StoreReferences.target(Inbox.COLLECTION, sender).isOk();
+    }
+
     /** Tells whether the texts of a message are within {@link #MAX_LENGTH}. */
     static boolean isWithinBound(MessageBody body, URI link) {
         DocumentLink document = body.link();
@@ -204,10 +209,10 @@ final class MessageFile {
 
     /**
      * The link of a message a send makes; empty for a sender, a body or a link no send makes, a text that is no URI
-     * included. The store saves under no author that is no pseudonym.
+     * included.
      */
     private static Optional<URI> sendable(String sender, MessageBody body, String link) {
-        if (sender.length() > MAX_LENGTH || !StoreReferences.target(Inbox.COLLECTION, sender).isOk()) {
+        if (!isSender(sender)) {
             return Optional.empty();
         }
         try {

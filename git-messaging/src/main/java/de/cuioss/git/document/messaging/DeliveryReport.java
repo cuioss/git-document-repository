@@ -31,8 +31,8 @@ import org.jspecify.annotations.Nullable;
  * <li>{@link MessagingOutcome#DELIVERED}: the requested type;</li>
  * <li>{@link MessagingOutcome#DELIVERED_BY_FALLBACK}: the type of the fallback that delivered, never the requested
  * one;</li>
- * <li>{@link MessagingOutcome#DROPPED}: the type whose delivery already uses the channel; its report tells whether the
- * recipient was reached;</li>
+ * <li>{@link MessagingOutcome#DROPPED}: the type the channel was already called with. The report of this recipient with
+ * the same used type and another outcome tells whether the recipient was reached;</li>
  * <li>a failure of a channel: the type the channel was called with, the requested one or that of a fallback;</li>
  * <li>{@code null} when no channel was called: {@link MessagingOutcome#NO_ADDRESS},
  * {@link MessagingOutcome#UNKNOWN_RECIPIENT}, {@link MessagingOutcome#NO_CHANNEL} and an outcome of the directory.</li>

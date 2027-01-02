@@ -235,8 +235,8 @@ A `DeliveryReport` carries the outcome of one delivery:
 
 |`DELIVERED` |the channel of the requested type made the delivery |the requested type
 |`DELIVERED_BY_FALLBACK` |a channel of `messaging.fallback` made it |the type of the chain
-|`DROPPED` |the channel was already called for this recipient in this send; the report of the used type tells whether
-the recipient was reached |the type the channel was called with
+|`DROPPED` |the channel was already called for this recipient in this send; the recipient's report
+with the same used type and another outcome tells whether the recipient was reached |the type the channel was called with
 |`NO_ADDRESS` |no contact of the requested type, and the fallback is off or reached none |-
 |`NO_CHANNEL` |`messaging.channels` maps the requested type to no channel |-
 |`UNKNOWN_RECIPIENT` |a former member, or a pseudonym without an entry |-

@@ -60,7 +60,8 @@ public enum MessagingOutcome implements MessagingResult.Outcome {
     /**
      * Dropped: the delivery was left out because its channel was already called for this recipient in this send. That
      * is a fallback that lands there, or the later of two requested types on one channel (GDR-MSG-6). The report names
-     * the type the channel was called with; the report of that type tells whether the recipient was reached.
+     * the type the channel was called with. Another report of this recipient names the same used type with another
+     * outcome, which tells whether the recipient was reached.
      */
     DROPPED,
 
