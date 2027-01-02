@@ -417,8 +417,8 @@ class VerifyFourEyesTest {
         assertAll(
                 () -> assertEquals(VerifyFourEyes.SAME_PERSON, ran.code(), "the exit code"),
                 () -> assertEquals(Stream.of(
-                        broughtBack(remote, ofTheFormerVersion, 2), broughtBack(remote, ofThisVersion, 1))
-                        .flatMap(List::stream).sorted().toList(), ran.out().stream().sorted().toList(),
+                                broughtBack(remote, ofTheFormerVersion, 2), broughtBack(remote, ofThisVersion, 1))
+                                .flatMap(List::stream).sorted().toList(), ran.out().stream().sorted().toList(),
                         "the first version of the one and nothing else is sound"));
     }
 
