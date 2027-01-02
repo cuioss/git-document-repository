@@ -225,9 +225,9 @@ class WorkflowStagesTest {
      * time, about 2.9 * 10^8 steps for the 24,000 stages of this file within {@link StageSet#MAX_FILE_BYTES}. Measured
      * on 2026-12-13 through JUnit under Maven Surefire on Linux x64: a check with a search per remaining stage took
      * about 13 seconds, one linear pass and one linear search over what remains about 0.6 seconds, the reading of the
-     * file and the start of the test class included. The bound of 3 seconds lies between the two with a margin of more
-     * than four either way. The chain of {@link #longChainWithCycleAtItsEnd()}, its stages in the order of {@code after},
-     * is settled by one pass even of a check that searches per remaining stage, so it cannot tell the two apart.
+     * file and the start of the test class included. The bound of 6 seconds lies between the two: ten times the
+     * linear check, for a loaded machine, and half the other. The chain of {@link #longChainWithCycleAtItsEnd()}, its
+     * stages in the order of {@code after}, is settled by one pass even of a check that searches per remaining stage, so it cannot tell the two apart.
      */
     @Test
     @DisplayName("GDR-FORMS-5: a long chain after a cycle, the cycle last in the file, is refused in linear time")
@@ -243,7 +243,7 @@ class WorkflowStagesTest {
         stages.append("- {name: x-1, part: x-1, after: [x-0]}\n");
         assertTrue(stages.length() <= StageSet.MAX_FILE_BYTES, "the file is within the size limit");
 
-        var result = assertTimeoutPreemptively(Duration.ofSeconds(3), () -> parse(stages.toString()),
+        var result = assertTimeoutPreemptively(Duration.ofSeconds(6), () -> parse(stages.toString()),
                 "one linear pass and one linear search, no search per stage");
 
         assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,

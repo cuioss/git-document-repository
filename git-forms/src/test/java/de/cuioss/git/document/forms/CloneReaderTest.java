@@ -506,6 +506,42 @@ class CloneReaderTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-5: a file above 16 MiB is a read failure, one of exactly 16 MiB is read")
+    void fileAboveTheBoundIsAReadFailure(@InMemory Repository repository) throws Exception {
+        var atBound = word();
+        var above = word();
+        var commit = commit(repository, List.of(
+                new Entry(atBound, FileMode.REGULAR_FILE, blob(repository, "a".repeat(OutputCheck.MAX_FILE_BYTES))),
+                new Entry(above, FileMode.REGULAR_FILE, blob(repository, "a".repeat(OutputCheck.MAX_FILE_BYTES + 1)))));
+        point(repository, StoreReferences.MAIN, commit);
+        var reader = new CloneReader(repository);
+
+        var failure = assertThrows(CloneReader.ReadFailure.class, () -> reader.read(StoreReferences.MAIN, above),
+                "above the bound");
+
+        assertAll(
+                () -> assertEquals("too large", failure.getCause().getMessage(), "the reason"),
+                () -> assertEquals(OutputCheck.MAX_FILE_BYTES,
+                        reader.read(StoreReferences.MAIN, atBound).orElseThrow().length, "at the bound"));
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-5: a symbolic link is read as the text it holds, never followed")
+    void linkIsReadAsItsText(@InMemory Repository repository) throws Exception {
+        var target = word();
+        var link = word();
+        var commit = commit(repository, List.of(
+                new Entry(target, FileMode.REGULAR_FILE, blob(repository, word())),
+                new Entry(link, FileMode.SYMLINK, blob(repository, target))));
+        point(repository, StoreReferences.MAIN, commit);
+
+        var read = new CloneReader(repository).read(StoreReferences.MAIN, link);
+
+        assertEquals(Optional.of(target), read.map(content -> new String(content, StandardCharsets.UTF_8)),
+                "the name of the target, not its content");
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-5: a tree above the bound of a tree fails every read that walks it, cause kept")
     void treeAboveTheBoundIsAReadFailure(@InMemory Repository repository) throws Exception {
         // 100 names on three levels: 1,010,100 entries from four small objects, above the 200,000 of a tree

@@ -35,6 +35,7 @@ import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
@@ -194,10 +195,19 @@ final class IntegrityFixtures {
         return DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(workflow(workflow)), signing);
     }
 
-    /** The edits of a complete document with a title: its fields and the fragment the template inserts. */
+    /**
+     * The edits of a complete document with a title: its fields and the fragment the template inserts, a drawn text. A
+     * test class that uses it, or {@link #submitted}, carries {@code @EnableGeneratorController}.
+     */
     static List<GitTreeEdit> complete(DocumentKey key, String title) {
         return List.of(new GitTreeEdit.Put(directory(key) + DocumentLayout.DOCUMENT_FILE, data(title, "owner")),
-                summary(key, "A summary.\n"));
+                summary(key, UserTexts.fragments().next()));
+    }
+
+    /** The fragment of a document as its branch holds it. */
+    static String savedSummary(LocalRemote remote, DocumentKey key) {
+        return Objects.requireNonNull(DocumentTransitionsTest.files(remote.repository(), StoreReferences.target(key))
+                .get(directory(key) + "narrative/summary.adoc"), "the fragment");
     }
 
     /** The edit of the fragment of a document, which leaves its fields. */
@@ -228,9 +238,10 @@ final class IntegrityFixtures {
         return performed(onRevision(fixture, reviewer, key, "finalize"));
     }
 
-    /** A document written and submitted by {@link #AUTHOR}; returns the commit that entered {@code review}. */
+    /** A document of drawn texts, written and submitted by {@link #AUTHOR}; returns the commit that entered {@code review}. */
     static String submitted(Fixture fixture, DocumentKey key) {
-        performed(fixture.perform(AUTHOR, DocumentTransitionsTest.ATTESTATION, key, "edit", complete(key, "First")));
+        performed(fixture.perform(AUTHOR, DocumentTransitionsTest.ATTESTATION, key, "edit",
+                complete(key, UserTexts.titles().next())));
         return performed(perform(fixture, AUTHOR, key, "submit")).commitId();
     }
 

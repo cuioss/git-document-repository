@@ -32,18 +32,16 @@ import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RefusingFS;
 import de.cuioss.git.document.store.StoreOutcome;
 import org.eclipse.jgit.lib.Repository;
-import org.jspecify.annotations.Nullable;
 
 /**
  * The main class of the check of the generated output (GDR-FORMS-4), runnable from CI without the application:
  *
  * <pre>
- * java ... de.cuioss.git.document.forms.VerifyOutput [--path &lt;path&gt;] [--clause &lt;place&gt;:&lt;keyword&gt;]... &lt;git-dir&gt; &lt;revision&gt; per-document|numbered &lt;collection&gt; &lt;schema-file&gt; &lt;template-file&gt; &lt;workflow-file&gt;
+ * java ... de.cuioss.git.document.forms.VerifyOutput [--path &lt;path&gt;] [--clause &lt;place&gt;:&lt;keyword&gt;]... &lt;git-dir&gt; &lt;revision&gt; &lt;collection&gt; &lt;schema-file&gt; &lt;template-file&gt; &lt;workflow-file&gt;
  * </pre>
  *
  * It describes the kind to check by its arguments, so it needs neither the configuration of the kinds nor the
- * repository registry: the layout ({@code per-document} or {@code numbered}), the collection, and the schema, the
- * template and the workflow unit files (the unit names the state of a document, which a template may print; it is read
+ * repository registry: the collection, and the schema, the template and the workflow unit files (the unit names the state of a document, which a template may print; it is read
  * in the dialect of the library, {@link DocumentDialect#standard()}, with the clauses of the application the run
  * declares), read from
  * the file system, never through a symbolic link in any component of the path as given, the
@@ -74,8 +72,8 @@ import org.jspecify.annotations.Nullable;
  * It needs no network. Nothing printed names data, a pseudonym or a secret: a mismatch names the output path, a
  * refusal names the argument or a path of the commit and the problem; data nested deeper than the nesting limit of the
  * data model is such a refusal, {@code MALFORMED} naming the limit. Every printed line is one line: a backslash of a path
- * or a detail is printed as {@code \\}, a control character, a line or a paragraph separator as {@code \}{@code uXXXX},
- * so a path that holds a line feed cannot split into two lines a CI consumer would read as two paths. Standard output
+ * or a detail is printed as {@code \\}. A control character, a format character, a line or a paragraph separator and an
+ * unpaired surrogate are printed as {@code \}{@code uXXXX} per UTF-16 unit, so a path that holds a line feed cannot split into two lines a CI consumer would read as two paths. Standard output
  * and standard error are written in UTF-8 and flushed per line.
  *
  * @since 0.1
@@ -97,15 +95,9 @@ public final class VerifyOutput {
     /** The diagnostic of a run whose commit holds no document of the collection; it does not carry the argument. */
     static final String NOTHING_CHECKED = GitOutcome.NOT_FOUND + " collection: the commit holds no document of it";
 
-    /** The layout argument of a per-document kind. */
-    public static final String PER_DOCUMENT = "per-document";
-
-    /** The layout argument of a numbered kind. */
-    public static final String NUMBERED = "numbered";
-
     /** The usage line printed for a usage error. */
     static final String USAGE = "usage: VerifyOutput [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision>"
-            + " per-document|numbered <collection> <schema-file> <template-file> <workflow-file>";
+            + " <collection> <schema-file> <template-file> <workflow-file>";
 
     /** The diagnostic of an argument that is no valid path; it names neither the argument nor the path. */
     static final String INVALID_PATH = "MALFORMED arguments: not a valid path";
@@ -113,7 +105,7 @@ public final class VerifyOutput {
     /** The diagnostic of a git directory that holds no repository or cannot be opened. */
     static final String NOT_A_REPOSITORY = GitOutcome.NOT_A_REPOSITORY + " git-dir: not a repository";
 
-    private static final int ARGUMENTS = 7;
+    private static final int ARGUMENTS = 6;
 
     private static final PathOption.Shape OPTIONS = new PathOption.Shape(USAGE, false, Set.of(), Set.of());
 
@@ -135,8 +127,8 @@ public final class VerifyOutput {
     /**
      * Runs the check and exits the virtual machine with its exit code.
      *
-     * @param args {@code [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision> per-document|numbered
-     *             <collection> <schema-file> <template-file> <workflow-file>}
+     * @param args {@code [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision> <collection>
+     *             <schema-file> <template-file> <workflow-file>}
      */
     public static void main(String[] args) {
         int code;
@@ -150,8 +142,8 @@ public final class VerifyOutput {
     /**
      * Runs the check.
      *
-     * @param args {@code [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision> per-document|numbered
-     *             <collection> <schema-file> <template-file> <workflow-file>}
+     * @param args {@code [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision> <collection>
+     *             <schema-file> <template-file> <workflow-file>}
      * @param out  where the mismatching output paths are printed
      * @param err  where the number of checked outputs, a usage error or a non-success is printed
      * @return {@value #MATCHING} when at least one output was checked and all match, {@value #MISMATCHING} when one
@@ -181,7 +173,7 @@ public final class VerifyOutput {
     /** Runs the check on the arguments after the options. */
     private static int compare(PathOption placed, PrintStream out, PrintStream err) {
         String[] args = placed.arguments();
-        if (args.length != ARGUMENTS || !(PER_DOCUMENT.equals(args[2]) || NUMBERED.equals(args[2]))) {
+        if (args.length != ARGUMENTS) {
             err.println(USAGE);
             return FAILED;
         }
@@ -191,9 +183,9 @@ public final class VerifyOutput {
         Path workflowFile;
         try {
             gitDir = Path.of(args[0]);
-            schemaFile = Path.of(args[4]);
-            templateFile = Path.of(args[5]);
-            workflowFile = Path.of(args[6]);
+            schemaFile = Path.of(args[3]);
+            templateFile = Path.of(args[4]);
+            workflowFile = Path.of(args[5]);
         } catch (InvalidPathException _) {
             err.println(INVALID_PATH);
             return FAILED;
@@ -230,11 +222,12 @@ public final class VerifyOutput {
         }
         OutputCheck check;
         try {
-            check = new OutputCheck(kind(args[3], NUMBERED.equals(args[2])).at(placed.path()),
+            check = new OutputCheck(kind(args[2]).at(placed.path()),
                     Objects.requireNonNull(schema.value()), Objects.requireNonNull(workflow.value()),
                     template.value());
-        } catch (IllegalArgumentException _) {
-            err.println(StoreOutcome.MALFORMED + " collection: not a name segment");
+        } catch (IllegalArgumentException e) {
+            // the message names the argument or the key of the schema and the rule, never a value
+            err.println(printable(StoreOutcome.MALFORMED + " " + e.getMessage()));
             return FAILED;
         }
         Optional<Repository> opened = LocalFiles.repository(gitDir);
@@ -261,37 +254,45 @@ public final class VerifyOutput {
     }
 
     /**
-     * The form of a text printed on one line: a backslash becomes {@code \\}, and a control character, a line or a
-     * paragraph separator becomes {@code \}{@code uXXXX} with its four hexadecimal digits, so a path that holds a line
-     * feed is printed on one line and the printed form names exactly one path.
+     * The form of a text printed on one line: a backslash becomes {@code \\}. A control character, a format
+     * character such as a bidirectional override, a line or a paragraph separator and an unpaired surrogate become
+     * {@code \}{@code uXXXX} with four hexadecimal digits, per UTF-16 unit. So a path that holds a line feed is
+     * printed on one line, and two paths that differ are printed differently.
      *
      * @param text the text, a path of the commit or a detail naming one
      * @return the text with every such character escaped
      */
     static String printable(String text) {
         StringBuilder printed = new StringBuilder(text.length());
-        for (int index = 0; index < text.length(); index++) {
-            char c = text.charAt(index);
-            int type = Character.getType(c);
-            if (c == '\\') {
+        text.codePoints().forEach(codePoint -> {
+            if (codePoint == '\\') {
                 printed.append("\\\\");
-            } else if (Character.isISOControl(c) || type == Character.LINE_SEPARATOR
-                    || type == Character.PARAGRAPH_SEPARATOR) {
-                printed.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+            } else if (isEscaped(codePoint)) {
+                for (char unit : Character.toChars(codePoint)) {
+                    printed.append(String.format(Locale.ROOT, "\\u%04x", (int) unit));
+                }
             } else {
-                printed.append(c);
+                printed.appendCodePoint(codePoint);
             }
-        }
+        });
         return printed.toString();
     }
 
+    /** Whether a code point breaks the line, is a format character, which shows nothing itself, or is no character. */
+    private static boolean isEscaped(int codePoint) {
+        return switch (Character.getType(codePoint)) {
+            case Character.CONTROL, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR, Character.FORMAT,
+                Character.SURROGATE -> true;
+            default -> false;
+        };
+    }
+
     /**
-     * The kind the arguments describe. Only the collection, the numbering and the presence of a template shape the
-     * layout and the check; the other components are placeholders the check never reads.
+     * The kind the arguments describe. Only the collection and the presence of a template shape the layout and the
+     * check, the same for a numbered kind; the other components are placeholders the check never reads.
      */
-    private static Kind kind(String collection, boolean numbered) {
-        @Nullable Numbering numbering = numbered ? new Numbering("", 1) : null;
-        return new Kind(collection, UNREAD, collection, SCHEMA_FILE, TEMPLATE_FILE, UNREAD, numbering);
+    private static Kind kind(String collection) {
+        return new Kind(collection, UNREAD, collection, SCHEMA_FILE, TEMPLATE_FILE, UNREAD, null);
     }
 
     /**

@@ -60,6 +60,7 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.lib.ObjectId;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -77,6 +78,7 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>
  * The workflows, the rights, the reasons and the outcomes are the contract and kept as literals; ULIDs are generated.
  */
+@EnableGeneratorController
 @DisplayName("DocumentTransitions, the offer (GDR-FORMS-5, ADR-0019)")
 class PossibleTransitionsTest {
 

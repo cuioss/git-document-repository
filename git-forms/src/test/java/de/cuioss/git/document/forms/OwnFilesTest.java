@@ -67,6 +67,7 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.ObjectId;
@@ -86,6 +87,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * <p>
  * The workflows, the outcomes and the details are the contract and kept as literals; ULIDs are generated.
  */
+@EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
 @DisplayName("DocumentTransitions and Attachments, the files of a call (GDR-FORMS-22)")
 class OwnFilesTest {

@@ -741,8 +741,9 @@ try (StoreIndex<DocumentEntry> documentIndex = Objects.requireNonNull(
 
 Source: `CatalogFieldCheckTest#taggedDocumentIsFound`; `definition` is the `DocumentDefinition` of the kind `item` of that
 test, and `catalogs` is the `CatalogResolver` of the link targets. A query for a kind that is not among
-`definitions` is `MALFORMED`. The index stays open as long as the search is used: a closed index is stale, and the
-examples below run inside this `try` block. The
+`definitions` is `MALFORMED`. An index opened without the contributor of one of them is an `IllegalArgumentException`
+of the constructor, and of `Deadlines.statuses`. The index stays open as long as the search is used: a closed index is
+stale, and the examples below run inside this `try` block. The
 query answers every document of the kind `item` in the state `review` that is tagged `catalogs/company/gip`. A `Hit` holds the
 key and the `DocumentEntry` of the document: its state, its name, the status per stage and its tags, so no lookup per
 key follows. The matches are in key order.
@@ -821,7 +822,9 @@ Source: `DeadlineRulesTest.WORKFLOW`; the first two rules are in the default wor
   with `"format": "date-time"`, or with `"format": "date"` for an offset of whole days (`P3D`), which counts from the
   start of that day in UTC. Any other combination is `MALFORMED` when `DocumentDefinition.of` builds the definition.
 * `met-by` names the field whose value ends the deadline: once the document holds a value there, the
-  deadline is met.
+  deadline is met. Every value but `null` and an empty text counts, `false`, an empty list and an empty mapping
+  included (`DeadlineRulesTest#metByCountsEveryValueButNullAndAnEmptyText`). So name a date or a text field, not a
+  checkbox: a box saved as `false` would end the deadline.
 * `new Deadlines(definition).statuses(index, clone, at)` returns every deadline of the current states with its
   `Deadlines.Status`: `OPEN` (due after `at`), `MISSED` (due at or before `at`) or `MET`. A deadline whose rule
   gives no due instant, a `field` the document does not hold as a date for example, is not returned, also when its
@@ -990,13 +993,18 @@ Source: `AttachmentsTest#attachThenSave`; `content` is an `InputStream` of `size
 * The largest file is `store.binaries.max-size` of the store (default 16 MiB), lowered by `attachments.max-size` of
   the kind. A larger declared size is the passed-on `REFUSED_BY_POLICY`, with nothing read. `attach` applies the
   limit of the kind; a save measures no file again.
-* A name or media type outside 1 to 255 characters without a control character, and a negative size, are `INVALID`,
-  naming the argument.
+* A name and a media type have 1 to 255 characters, without a control character or an unpaired surrogate. Another one,
+  and a negative size, is `INVALID`, naming the argument.
+* The display name and the media type are words of the uploader, which the library does not check against the content.
+  Serve the file as a download, and take the media type of the response from an allow-list. Encode the display name
+  for the header, and never use it as a path.
 * Every save checks that each entry has its file and each file its entry; a breach is a violation below
   `/gdr/files`.
 * `attach` and `detach` write only onto the `document.yaml` they read. When another draft write of the caller keeps
   changing it, they end as the passed-on `CONFLICT` with nothing written: call again.
-* An application that writes `document.yaml` into a draft keeps the key `gdr` as it read it.
+* An application that writes `document.yaml` into a draft keeps the key `gdr` as it read it. Onto a draft whose `gdr`
+  or `gdr.files` is no mapping, `attach` and `detach` are `MALFORMED`, and the draft stays as it is. A `gdr.files` of
+  `null` counts as no attached file.
 
 Details: xref:design.adoc#attached-files[Design, Attached Files].
 
@@ -1352,10 +1360,11 @@ xref:design.adoc#transition-receipt[`git-forms` Design, The Receipt of a Transit
 
 [source,text]
 ----
-java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file> <workflow-file>
+java ... de.cuioss.git.document.forms.VerifyOutput [--path <path>] [--clause <place>:<keyword>]... <git-dir> <revision> <collection> <schema-file> <template-file> <workflow-file>
 ----
 
-Source: `VerifyOutput.USAGE` (xref:design.adoc#GDR-FORMS-4[`git-forms` Design, GDR-FORMS-4]). `<workflow-file>` is
+Source: `VerifyOutput.USAGE` (xref:design.adoc#GDR-FORMS-4[`git-forms` Design, GDR-FORMS-4]). The six
+arguments after the options are the same for a per-document and for a numbered kind. `<workflow-file>` is
 the unit of the kind: the check reads the state a template prints from the status of each document. Declare every
 clause of the application the unit holds with `--clause` (<<ci-clauses>>). The run
 prints the number of outputs it checked on standard error, as `checked: <n>`, once the comparison is complete; a
@@ -1368,10 +1377,20 @@ failure that ends the comparison ends the run without that line. Exit codes:
   `VerifyOutputTest#mistypedCollection`), and every other failure, a non-success as one line `<outcome> <detail>` on
   standard error.
 
+In a printed line, a control or format character, a line separator and an unpaired surrogate read `\uXXXX`, and a
+backslash reads `\\`. A split property of the schema that is no name segment ends the run with `2` and names
+`gdr-split`.
+
 So a job that names a mistyped or renamed collection fails. A job for a collection that holds no document yet fails
 too: add it with the first document. A report whose `document.yaml` is missing, or is a symbolic link, and a part or
 a fragment that is a symbolic link end the run with `2` and `MALFORMED` naming the path
-(`OutputCheckForgedReportTest`).
+(`OutputCheckForgedReportTest`). A save refuses such a part or fragment in the same words, with nothing committed
+(`DocumentTransitionsTest.linkedFragment`).
+
+The check renders every document with the one template it is given. After a change of the template, every report that
+was not saved since mismatches until the next save of its document. A document in a frozen state is not saved again,
+so its report mismatches from then on. Keep the template of a kind that has frozen documents, and use a new kind for
+a new layout.
 
 In code, `new OutputCheck(kind, schema, units, template).check(repository, revision)` returns the checked paths or `MISMATCH`
 (`OutputCheckTest.check`). For a kind with a template it refuses a document whose `gdr.kind` records another kind than `kind` as the passed-on
@@ -1868,13 +1887,17 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   state, and so does a unit of another id. Such a document is read, listed and found with the state its status names,
   behind `?` where the unit declares a state of that name, and written by nothing: every transition, stage
   operation, attaching and detaching of a file is `MALFORMED` with the detail `state: not declared by the workflow`,
-  and `possible` offers no transition and no change of the content (`UndeclaredStateTest`). So declare a migration
+  and `possible` offers no transition and no change of the content (`UndeclaredStateTest`). It has no deadline, so it
+  is in neither the due search nor `Deadlines.statuses`. So declare a migration
   `migrate <former state> -> <state>` in the unit, or keep the former state with a transition into the new one, until
   no document is in it; keep the id of the unit. A frozen state stays unwritable without a migration
   (xref:design.adoc#undeclared-state[Design, A State the Workflow Does Not Declare]).
 * A template inserts a value and a fragment as they are and escapes nothing: a value with a line feed, and every
   fragment, can add headings, directives and passthroughs to the output. Restrict a one-line field with a `pattern`,
   render the output without includes and sanitise what the renderer returns (<<_write_a_template>>).
+* A changed template makes `VerifyOutput` and `OutputCheck` report every document not saved since, and a frozen one
+  for good (<<_check_the_output_from_ci>>). Keep the template of a kind that has frozen documents, and use a new kind
+  for a new layout.
 * `Deadlines.statuses` and the due search answer from an index known to be current only: from a stale or closed one
   they are `UNAVAILABLE` and list nothing.
 * The tests run on the class path only; a run on the module path, with `dev.harrel:json-schema` as an automatic module,

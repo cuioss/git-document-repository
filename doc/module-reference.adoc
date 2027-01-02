@@ -326,12 +326,16 @@ not declare, and `DocumentDefinition.of` refuses a mark on a deadline field or a
 `SchemaFields` finds marked fields and tag fields from the structure of the schema, without a validation; where only a
 validation tells whether a schema applies, the value counts. `Attachments` with `Attachment` attaches a file of any type
 through `Binaries` of `git-store`, bounded by `store.binaries.max-size` or the lower `attachments.max-size` of the kind;
-its name, media type and size are `gdr.files.<ulid>`, and every save checks that entry and file belong together. Output:
+its name, media type and size are `gdr.files.<ulid>`, and every save checks that entry and file belong together. A name
+or media type with a control character or an unpaired surrogate is `INVALID`. A draft whose `gdr` or `gdr.files` is no
+mapping is `MALFORMED` for `attach` and `detach`, and stays as it is; a `gdr.files` of `null` counts as none. Output:
 `DocumentTemplate`, `OutputCheck` and the main class `+VerifyOutput [--path <path>] [--clause <place>:<keyword>]...
-<git-dir> <revision> per-document|numbered <collection> <schema-file> <template-file> <workflow-file>+`, which read the
+<git-dir> <revision> <collection> <schema-file> <template-file> <workflow-file>+`, which read the
 state of each document from its status. `OutputCheck` takes every directory that holds `document.yaml` or `report.adoc`
 for a document: a report without a data file, and a data file, a part or a fragment that is a symbolic link or a
-gitlink, is `MALFORMED`. `VerifyOutput` prints the number of outputs it checked (`checked: <n>`) once the comparison is
+gitlink, is `MALFORMED`. A save refuses a linked part or fragment it reads for the output in the same words.
+The main classes print a control or format character, a line separator and an unpaired surrogate as `+\uXXXX+`. A split
+property that is no name segment is `MALFORMED` naming `gdr-split`. `VerifyOutput` prints the number of outputs it checked (`checked: <n>`) once the comparison is
 complete, not after a failure that ends it, and exits `2` when it checked none. The main class `+ListDocuments [--path
 <path>] [--clause <place>:<keyword>]... [--names] <git-dir> <configuration-dir> <alias>+` lists the documents and
 entries of a repository, one tab-separated line each (key, creation time in UTC, kind, state, name); it writes nothing
@@ -468,9 +472,10 @@ outside it is `MALFORMED` naming no path, checked before anything is written and
 (package-private `OwnFiles`, GDR-FORMS-22). A deadline may be `field` with `offset` and carry `met-by`, each naming a
 top-level property or, with a JSON Pointer, a field at any depth, also in a part (package-private `DataField`); an
 earlier version that cannot be decoded neither ends nor dates the time in a state; `Deadlines.statuses` computes `OPEN`,
-`MET` or `MISSED` over the library index entry (GDR-FORMS-6), from an index known to be current only (`UNAVAILABLE`
-otherwise, as the search); the documents with a due deadline are a search. A finalize left unfinished is resumed only by
-the transition its entering commit names in the trailer `Transition`, and not when the tip holds another output than the
+`MET` or `MISSED` over the library index entry (GDR-FORMS-6), where a `met-by` field counts with every value but `null`
+and an empty text. It answers from an index known to be current only (`UNAVAILABLE` otherwise, as the search). Both
+throw `IllegalArgumentException` for an index opened without the collection of a kind. The documents with a due deadline
+are a search. A finalize left unfinished is resumed only by the transition its entering commit names in the trailer `Transition`, and not when the tip holds another output than the
 library generated (`MISMATCH`); a finalize is complete when a version holds that entering commit; a finalize that only
 completed an earlier one finalizes its own saved state in the same call, and is
 `SAVED_NOT_FINALIZED` only when no version holds it then. A completed one is not performed again after a save within the

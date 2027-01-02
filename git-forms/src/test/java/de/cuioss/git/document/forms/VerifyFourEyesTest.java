@@ -67,6 +67,7 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.lib.ObjectId;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -85,6 +86,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>
  * The arguments, the lines and the exit codes are the contract and kept as literals; ULIDs are generated.
  */
+@EnableGeneratorController
 @DisplayName("VerifyFourEyes (GDR-FORMS-20)")
 class VerifyFourEyesTest {
 

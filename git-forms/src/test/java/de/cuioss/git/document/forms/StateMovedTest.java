@@ -40,6 +40,7 @@ import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -52,6 +53,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>
  * The workflow, the outcome and its detail are the contract and kept as literals; ULIDs are generated.
  */
+@EnableGeneratorController
 @DisplayName("DocumentTransitions, a document in another state at the attempt of the save (GDR-FORMS-5)")
 class StateMovedTest {
 

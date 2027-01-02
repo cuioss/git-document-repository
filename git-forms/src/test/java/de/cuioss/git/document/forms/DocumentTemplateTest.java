@@ -177,6 +177,33 @@ class DocumentTemplateTest {
         }
 
         @Test
+        @DisplayName("GDR-FORMS-4: a tag inside a value or a fragment is text, never rendered")
+        void tagsInsideContent() {
+            var title = "{{owner}} {{#items}} " + word();
+            var fragment = "{{title}} {{>other}} {{/items}} {{! " + word() + " }}";
+
+            var output = rendered(template("""
+                    {{title}}
+                    {{>summary}}
+                    """), Map.of("title", title, "owner", word()), Map.of("summary", fragment, "other", word()));
+
+            assertEquals(title + "\n" + fragment + "\n", output, "inserted once, as they are");
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-4: a value of several lines is inserted as it is, a line that is a heading included")
+        void valueThatAddsAHeading() {
+            var value = word() + "\n\n== " + word() + "\n\n" + word();
+
+            var output = rendered(template("""
+                    = Report
+                    {{note}}
+                    """), Map.of("note", value), Map.of());
+
+            assertEquals("= Report\n" + value + "\n", output, "the heading of the value is one of the output");
+        }
+
+        @Test
         @DisplayName("GDR-FORMS-4: line ends become line feeds and the output ends in exactly one line feed")
         void lineEnds() {
             var value = word();
