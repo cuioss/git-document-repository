@@ -30,7 +30,8 @@ its only module dependency. It holds:
 Its closed outcome list is `FormsOutcome`, its result `FormsResult`, and it has its own log messages
 (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3],
 xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of `FormsOutcome`
-and passes on the outcomes of the store, `MALFORMED` among them. Every requirement <<GDR-FORMS-1>> to <<GDR-FORMS-22>> is implemented.
+and passes on the outcomes of the store, `MALFORMED` among them. Every requirement <<GDR-FORMS-1>> to
+<<GDR-FORMS-22>> is implemented.
 
 Rationale: xref:../../doc/concepts/schema-driven-documents.adoc[Schema-Driven Documents]. Requirements:
 xref:../../doc/requirements/git-forms.adoc[`git-forms` Requirements]. Usage: xref:usage.adoc[Using `git-forms`].
