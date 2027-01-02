@@ -2999,7 +2999,9 @@ Two rules keep the repeat from writing what the first call could not have writte
   fields of `document.yaml` are merged as for every save (_The Merge Rule_).
 * A `to` state that is frozen takes no change of the draft: a repeat whose draft changes a file since is
   `DOCUMENT_FROZEN`. The repeat without a change writes nothing into the entry, a regenerated output included, and
-  its `finalize` finalizes the entry as the former save wrote it.
+  its `finalize` finalizes the entry as the former save wrote it. Any other finalized `to` state takes no change of the
+  draft either, with or without a version: such a repeat is `TRANSITION_REFUSED`, as a call in that state is
+  (<<GDR-FORMS-18>>; `LostAnswerNumberingTest#repeatIntoAFinalizedState`).
 
 The entry is compared with the commit of the newest former save. After two lost answers in a row, a change somebody
 made between them is part of that commit's tree and is not told from the caller's own.
@@ -3920,12 +3922,14 @@ stage operation then. The library does not turn another call into a reopening: w
 caller named, and the trailer of its commit says so.
 
 *No other transition changes the content.* Beside `save` a unit may declare further transitions of the finalized state,
-such as one on `finalize` into another finalized state or one back to editing. Each of them takes no changed content, from
-the edits of the call, a binary or the draft of its caller: the call is `TRANSITION_REFUSED` with the detail
+such as one on `finalize` into another finalized state or one back to editing. One on `save` or `finalize` takes no
+changed content, from the edits of the call, a binary or the draft of its caller: the call is `TRANSITION_REFUSED` with the detail
 `content: a finalized document is reopened by its first save`, before a right is asked and again on every attempt of the
 save, so a draft written during the call is refused too, and nothing is saved and no version created
 (`ReopeningTest#onlySaveChangesTheContent`, `#noOtherWayBackChangesTheContent`). Without changed content the transition
-is performed, and a finalize among them creates the next version (`ReopeningTest#finalizedAgainWithoutAChange`). In a
+is performed, and a finalize among them creates the next version (`ReopeningTest#finalizedAgainWithoutAChange`). One on
+`intermediate-save` writes the draft only and leaves the document as it is
+(`ReopeningTest#intermediateSaveKeepsTheDocument`). In a
 unit that calls the review, a finalize out of the finalized state is decided by the conditions of the review instead:
 changed content has no approvals (<<GDR-FORMS-20>>).
 

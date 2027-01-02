@@ -350,7 +350,8 @@ final class SaveTrees {
     /**
      * Whether a put of a draft write would drop a file the write does not name: one below the path of the put, whose
      * directory the put replaces, or one at a parent of the path, which the put turns into a directory
-     * ({@link #overlaps}). Two puts that overlap each other are left to the writer of the commit, which refuses them.
+     * ({@link #overlaps}). Two puts that overlap each other, and a write with an invalid path, are left to the writer of
+     * the commit, which refuses them.
      *
      * @param repository the clone
      * @param edits      the edits of the draft write
@@ -360,7 +361,7 @@ final class SaveTrees {
      */
     static boolean dropsFile(Repository repository, List<GitTreeEdit> edits, @Nullable ObjectId tree)
             throws IOException {
-        if (tree == null) {
+        if (tree == null || !edits.stream().allMatch(SaveTrees::isWritablePath)) {
             return false;
         }
         Set<String> paths = new HashSet<>();

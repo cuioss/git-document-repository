@@ -185,8 +185,8 @@ class ReopeningTest {
 
     /**
      * {@link IntegrityFixtures#REOPENING} whose state {@code approved} also has {@code republish}, a finalize into the
-     * finalized state {@code republished}, and {@code revise}, a save into {@code draft}; {@code republished} offers
-     * the same {@code revise} beside its reopening {@code save}.
+     * finalized state {@code republished}, {@code jot}, an intermediate save, and {@code revise}, a save into
+     * {@code draft}; {@code republished} offers the same {@code revise} beside its reopening {@code save}.
      */
     private static final String BESIDE = REOPENING.replace("""
                 link next save [noop] ()
@@ -200,6 +200,10 @@ class ReopeningTest {
                     step-up no
                     do doc.perform
                         performed -> republished
+                link next jot [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> approved
                 link next revise [noop] ()
                     do doc.perform
                         performed -> draft
@@ -254,6 +258,26 @@ class ReopeningTest {
     @DisplayName("GDR-FORMS-18: a transition back to editing beside the reopening save takes no changed content")
     void noOtherWayBackChangesTheContent(Content content, @Remote LocalRemote remote) {
         assertRefused(content, "revise", remote);
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-18: an intermediate save of a finalized document writes the draft only")
+    void intermediateSaveKeepsTheDocument(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var target = StoreReferences.target(key);
+        try (var fixture = IntegrityFixtures.open(temp, remote, BESIDE)) {
+            submitted(fixture, key);
+            performed(perform(fixture, REVIEWER, key, "approve"));
+            var approved = tip(remote.repository(), target);
+
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "jot", List.of(summary(key, "Changed.\n"))));
+            var withDraft = perform(fixture, AUTHOR, key, "republish");
+
+            assertAll(
+                    () -> assertEquals(REOPENED_FIRST, withDraft, "the draft is saved by the reopening only"),
+                    () -> assertEquals(approved, tip(remote.repository(), target), "the document stays as it is"));
+        }
     }
 
     private void assertRefused(Content content, String transition, LocalRemote remote) {

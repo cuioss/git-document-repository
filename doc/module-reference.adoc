@@ -422,8 +422,8 @@ transition or of a stage operation that changes the content, with its edits or f
 current state offers no save`), nothing written. Rules for every writer, checked on every attempt of a save: a state
 marked `frozen` refuses every transition, stage operation and attached file (`DOCUMENT_FROZEN`, GDR-FORMS-17); the
 transition `save` of a finalized state reopens the document into the state editing starts in, with or without a change,
-and nothing else changes the content of a finalized document: another transition of that state is `TRANSITION_REFUSED`
-with changed content (`content: a finalized document is reopened by its first save`; `APPROVALS_MISSING` for a finalize
+and nothing else changes the content of a finalized document: another transition of that state on `save` or
+`finalize`, and a repeat of the one that led there, is `TRANSITION_REFUSED` with changed content (`content: a finalized document is reopened by its first save`; `APPROVALS_MISSING` for a finalize
 of a unit with review) and performed without (GDR-FORMS-18); `Change.ofRevision(revision)` binds a call
 to the content its reviewer saw, the digest `DocumentTransitions.revision(key)` answers, and `Change.reviewed(commitId)`
 to a commit in the history of the tip that holds it (`CHANGED_SINCE_REVIEW`, GDR-FORMS-19); the review (GDR-FORMS-20)

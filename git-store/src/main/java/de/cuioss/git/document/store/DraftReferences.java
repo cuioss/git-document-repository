@@ -662,7 +662,8 @@ final class DraftReferences {
 
     /**
      * Ends a compare-and-swap whose edits conflict with the draft ({@link #conflict}), or could not be compared with
-     * it, before any commit is written; carries the result of the write and no stack trace, it is control flow within this class.
+     * it, before any commit is written; carries the result of the write and no stack trace, it is control flow within
+     * this class.
      */
     private static final class Unmet extends RuntimeException {
 

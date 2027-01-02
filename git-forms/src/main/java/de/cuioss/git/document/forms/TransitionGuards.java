@@ -215,6 +215,11 @@ final class TransitionGuards {
             return guards.notWritableIn(state);
         }
 
+        /** {@link TransitionGuards#contentOfFinalized(String)} for the state on the tip of an attempt. */
+        Optional<Refused> contentOfFinalized(String state) {
+            return guards.contentOfFinalized(state);
+        }
+
         /**
          * Refuses the repeat of a call whose former save recorded another operation (GDR-FORMS-9): the commit of
          * that save names its operation in a trailer ({@link TransitionCall#operationTrailer()}), and a call of
@@ -328,11 +333,29 @@ final class TransitionGuards {
      * of the review decide is left to them, since changed content has no approvals ({@link #reviewed}).
      *
      * @param transition a transition of the unit
-     * @return whether the transition takes no changed content
+     * @return whether a save of the transition takes no changed content; an {@code intermediate-save} saves none, it
+     *         writes the draft only
      */
     boolean contentWaitsForReopening(Transition transition) {
         return !workflow.reopens(transition) && !workflow.asksReview(transition)
                 && workflow.save(transition.from()).filter(workflow::reopens).isPresent();
+    }
+
+    /**
+     * The refusal of changed content for a document or entry in a state, whichever transition brought it there
+     * (GDR-FORMS-18): a repeat after a lost answer names the transition that entered the state, not one that leaves it.
+     *
+     * @param state the state of the document or entry on the tip
+     * @return {@link #contentAfterReopening()} for a finalized state the transition {@code save} reopens,
+     *         {@link FormsOutcome#TRANSITION_REFUSED} with {@value DocumentTransitions#NO_SAVE} for a finalized one
+     *         without that transition, else empty
+     */
+    Optional<Refused> contentOfFinalized(String state) {
+        if (!workflow.isFinalized(state)) {
+            return Optional.empty();
+        }
+        return Optional.of(workflow.save(state).isPresent() ? contentAfterReopening()
+                : new Refused(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NO_SAVE));
     }
 
     /**

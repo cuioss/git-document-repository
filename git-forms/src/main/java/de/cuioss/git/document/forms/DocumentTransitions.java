@@ -145,7 +145,8 @@ import org.jspecify.annotations.Nullable;
  * transition leads to, with or without a change of content, and the next finalize gives the next version. In a
  * finalized state with such a transition {@link #complete} and {@link #reopen} are {@link
  * FormsOutcome#TRANSITION_REFUSED} with the detail {@value TransitionOutcomes#STAGE_AFTER_REOPENING}. Every other
- * transition of such a state takes no changed content, from the edits, a moved binary or the draft of the caller: it is
+ * transition of such a state on {@code save} or {@code finalize} takes no changed content, from the edits, a moved
+ * binary or the draft of the caller: it is
  * {@link FormsOutcome#TRANSITION_REFUSED} with the detail {@value #CONTENT_AFTER_REOPENING}, before a right is asked
  * and on every attempt of the save. Without changed content it is performed, and a finalize among them gives the next
  * version. A finalize of a unit with review is refused for its approvals instead.

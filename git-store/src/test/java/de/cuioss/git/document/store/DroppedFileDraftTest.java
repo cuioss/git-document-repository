@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A draft write that would drop a file it does not delete (GDR-STORE-3): a put at a directory that keeps a file, and a
@@ -144,6 +145,26 @@ class DroppedFileDraftTest {
                     () -> assertEquals(List.of(held), after, "the draft stays at its commit"),
                     () -> assertEquals(BranchHoldTest.files(before, beside, content), fixture.files(fixture.target()),
                             "and is saved with every file it held"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/", "directory/"})
+    @DisplayName("GDR-STORE-3: a put at an invalid path is refused as such, as the first and as a later commit")
+    void invalidPath(String path, @Remote LocalRemote remote) throws Exception {
+        try (var fixture = open(remote)) {
+            var invalid = List.<GitTreeEdit>of(InputFixture.put(
+                    "directory/".equals(path) ? below(fixture, "/") : path, word()));
+            var expected = new StoreResult<String>(new StoreResult.PassedOn(GitOutcome.NOT_FOUND), null,
+                    "edits: invalid path");
+
+            var first = write(fixture, invalid);
+            InputFixture.value(write(fixture, List.of(delete(fixture, "/1"))));
+            var later = write(fixture, invalid);
+
+            assertAll(
+                    () -> assertEquals(expected, first, "the first commit of a draft"),
+                    () -> assertEquals(expected, later, "a later commit"));
         }
     }
 
