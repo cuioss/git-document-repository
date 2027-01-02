@@ -185,6 +185,8 @@ Without these keys leave the choice to the application and say so.
 
 *Severity:* low. *Category:* resource. *Verified:* reproduced.
 
+*Fixed:* #316, the design and the usage guide state that a due search costs the due documents times the commits their branches reach.
+
 *Where:* `I/DocumentHistory.java:142-146`, over `RepositoryReader.history` of `git-core` (`:1415-1425`).
 
 *Claimed:* `git-messaging-inbox/doc/design.adoc:283-284`: "The commits are read in pages that double from 16, so a document with few versions costs few reads."
@@ -217,6 +219,8 @@ A walk that hands out one commit at a time could end at the latest at the commit
 
 *Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
 
+*Fixed in part:* #315, a file that is a link or above 16 MiB fails the searches of its own recipient only (`InboxQueryTest`). Left: no inbox test holds that a truncated tree on one recipient branch stops only that inbox; PLAN-08 of this epic.
+
 *Where:* `git-store/…/StoreIndex.java:732`, `:756-775`; `I/Inbox.java:279-281`, `:427`, `:575`.
 
 *Claimed:* `git-messaging-inbox/doc/design.adoc:149`: "A file that is no message fails the searches of its own recipient only."
@@ -242,6 +246,8 @@ aFileThatIsNoMessageFailsTheSearchesOfItsRecipientOnly:
 
 *Severity:* low. *Category:* fail-closed. *Verified:* reproduced.
 
+*Fixed:* #316, the design and the rotation steps of the usage guide name a file of another name.
+
 *Where:* `git-store/…/DocumentPaths.java:91-95`, `:133-140`; `I/Inbox.java:582-596`.
 
 *Claimed:* `git-messaging-inbox/doc/design.adoc:318-319`: "It writes nothing when it cannot read everything. A file that is no message may be an open one, so it refuses the whole call."
@@ -265,6 +271,8 @@ Otherwise state in `design.adoc` that only the erasure sees such a file.
 === MSG-7: The inbox returns a file as a message although no send can write it, also with a `javascript:` link
 
 *Severity:* low. *Category:* security claim. *Verified:* reproduced.
+
+*Fixed in part:* #316, a pushed file whose sender, body or link no send writes is left out of every search and stops no other message (`InboxQueryTest.leavesOutAFileNoSendWrites`, `MessageFileTest`). Left: no test holds the bound on the length of a link read from a file; PLAN-08.
 
 *Where:* `I/MessageFile.java:157-182`.
 
@@ -296,6 +304,8 @@ Say in `usage.adoc` that the sender is the text of the file. The `Actor` of a co
 
 *Severity:* low. *Category:* security claim. *Verified:* reproduced.
 
+*Fixed:* #316, `extending.adoc` and the Javadoc of `Delivery.External` say that a channel validates the address.
+
 *Where:* `M/Dispatch.java:223-237`; `git-messaging/doc/extending.adoc:28-71`.
 
 *What happens:* A send refuses a line break in a subject, but passes `contact.value()` on as the directory holds it.
@@ -318,6 +328,8 @@ anAddressOfSeveralLinesReachesNoChannel:
 
 *Severity:* low. *Category:* documentation. *Verified:* reproduced.
 
+*Fixed:* #316, an unknown key of `messaging` is `MALFORMED` and is named; `inbox` is accepted (`MessagingConfigurationTest`).
+
 *Where:* `M/MessagingConfiguration.java:92-131`; `git-messaging/doc/design.adoc:225-240`, `usage.adoc:41-55`.
 
 *What happens:* `MessagingConfiguration.from` reads three keys and never looks at the others.
@@ -339,6 +351,8 @@ aMisspelledKeyDoesNotSendOverAChannelTheOperatorExcluded:
 === MSG-11: `DROPPED` is described as "the recipient is reached", also when nobody was reached
 
 *Severity:* low. *Category:* documentation. *Verified:* reproduced.
+
+*Fixed in part:* #316, for the design, the usage guide, `MessagingOutcome` and the test. Left: ADR-0014 D28 and the Javadoc of `Dispatch` still say that a dropped delivery has a channel that serves the recipient; PLAN-08.
 
 *Where:* `git-messaging/doc/design.adoc:55-56`, `git-messaging/doc/usage.adoc:219`, `M/MessagingOutcome.java:60-65`.
 
@@ -364,6 +378,8 @@ aDroppedTypeMeansTheRecipientWasReached:
 === MSG-13: The link template accepts `https:/host/{id}`, a link without a host
 
 *Severity:* low. *Category:* correctness. *Verified:* reproduced.
+
+*Fixed:* #316, `http` and `https` need a host (`LinkTemplateTest`).
 
 *Where:* `M/LinkTemplate.java:107-117`.
 
@@ -413,6 +429,8 @@ anErasureLeavesNoDraftOfThePerson:
 
 *Severity:* low. *Category:* test. *Verified:* by reading.
 
+*Fixed:* #316, each of the seven rows has a test.
+
 *Where:* the classes below.
 
 *What happens:* Each row names a change of the main code that no test would notice.
@@ -456,22 +474,22 @@ Each row is a finding of severity low.
 |[[MSG-10]]MSG-10
 |`doc/requirements/git-messaging.adoc:48`; ADR 0014, D17 (`:132`)
 |"Each recipient must be resolved through `PersonDirectory` before any delivery." `M/Messaging.java:317-319` serves a recipient before it resolves the next one. In the reproduction the first recipient was served before the directory threw for the second. `git-messaging/doc/design.adoc:135-136` states this order.
-|"before any delivery to that recipient"
+|"before any delivery to that recipient" *Fixed:* #316.
 
 |[[MSG-12]]MSG-12
 |`I/Inbox.java:318`, `:514`
 |"nothing being marked" and "nothing being removed" for a failed save. The class Javadoc (`:78-80`) says that a push that ended as `UNREACHABLE` or `FAILED` may have reached the remote.
-|Refer to the class Javadoc for a push that broke off, as `expire` does with "What was removed stays removed".
+|Refer to the class Javadoc for a push that broke off, as `expire` does with "What was removed stays removed". *Fixed:* #316.
 
 |[[MSG-14]]MSG-14
 |ADR 0014, D4 (`:52-53`) and D16 (`:126`); `doc/concepts/messaging.adoc:59`, `:283`
 |D4 says that `git-store` does not resolve the sender yet; it does (`git-store/doc/design.adoc:2087-2090`). D16 and the concept defer attachments until a binary service exists; `Binaries` exists (GDR-STORE-27). Line 59 names "PLAN-07" as the source of the catalog.
-|Drop the sentence of D4. Ask whether attachments are wanted. Link GDR-DIR-16 in place of the plan number.
+|Drop the sentence of D4. Ask whether attachments are wanted. Link GDR-DIR-16 in place of the plan number. *Fixed:* #316; the owner wants attachments (2027-01-02), the documents say so.
 
 |[[MSG-15]]MSG-15
 |`git-messaging-inbox/doc/usage.adoc:171-174`
 |The example passes `holders.value()` to `send` unchecked. It is `null` when the directory cannot answer, and `send` throws a `NullPointerException`. For a role nobody holds the list is empty and `send` is `OK` without a report, so nobody was asked.
-|Check `holders.isOk()` first, and say what an empty list means.
+|Check `holders.isOk()` first, and say what an empty list means. *Fixed in part:* #316. Left: the new sentence is wrong: an empty list also comes from a role that only prefilled entries hold; PLAN-08.
 |===
 
 [#MSG-18]
@@ -491,6 +509,8 @@ U+202E passes, and a mail client then shows the rest of the subject reversed. A 
 === MSG-19: Three records render a pseudonym, while the records beside them avoid it
 
 *Severity:* info. *Category:* consistency. *Verified:* by reading.
+
+*Fixed:* #316, `InboxQuery`, `TaskQuery` and `WorkflowTask` render their type only (`InboxSecretsTest`).
 
 *Where:* `I/InboxQuery.java:39`, `I/TaskQuery.java:31`, `I/WorkflowTask.java:37`.
 

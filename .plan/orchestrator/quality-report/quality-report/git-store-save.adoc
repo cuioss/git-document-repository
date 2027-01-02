@@ -299,6 +299,8 @@ finalized, detail edits: overlapping path ==> expected: <OK> but was: <PassedOn[
 
 `git-core/doc/design.adoc:324-325` documents the refusal; no document of `git-store` does. The file layout of `git-forms` does not produce the case, an application on `git-store` can.
 
+*Correction of 2027-01-02:* fixed in part. The last sentence of the line above holds only for a write that deletes some files of the directory. A write that deletes none of them, such as a draft that only puts the file, removes the whole directory without a refusal (`InCoreWriter.replacedDirectories`), where GDR-STORE-3 asks for a conflict. The fix is with `libraries-iteration-2`.
+
 *Recommendation:* Let `InCoreWriter` accept the put when the same commit deletes every file below it. Otherwise refuse the draft write with a detail of its own and document the limit.
 
 [#STORE-A-6]

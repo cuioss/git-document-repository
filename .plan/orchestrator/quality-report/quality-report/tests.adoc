@@ -203,10 +203,14 @@ xref:git-store-anchoring.adoc#STORE-E-18[STORE-E-18] and xref:git-timestamp.adoc
 *Recommendation:* add one negative test per row of the table. Do not aim at the remaining uncovered lines for the sake of the
 number.
 
+*Closed on 2027-01-02:* the two rows of `TransitionStep` have `StateMovedTest` and `UnusableCounterTest` (#317).
+
 [#TEST-3]
 === TEST-3: Ten test classes use generators without the controller, so a failure names no seed
 
 *Severity:* low. *Category:* test. *Verified:* by measurement.
+
+*Fixed in part:* #316, for `MessagingConfigurationTest`; the other classes are in the plans of this epic.
 
 *Where:*
 

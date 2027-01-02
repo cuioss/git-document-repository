@@ -1,0 +1,17 @@
+{
+  "kind": "orchestrator",
+  "title": "Findings of the quality report",
+  "phase": "orchestrating",
+  "workstreams": [
+    "WS-01-git-core",
+    "WS-02-git-store",
+    "WS-03-git-forms",
+    "WS-04-directory-and-messaging",
+    "WS-05-documents-and-build"
+  ],
+  "metadata": {
+    "parallelization_scope": "3",
+    "plan_profile": "consolidating"
+  },
+  "created": "2027-01-01T22:09:29Z"
+}

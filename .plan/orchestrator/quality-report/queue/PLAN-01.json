@@ -1,11 +1,11 @@
 {
-  "id": "PLAN-65",
-  "slug": "what-a-save-and-a-finalize-take",
-  "workstream": "WS-08",
+  "id": "PLAN-01",
+  "slug": "core-transport-and-objects",
+  "workstream": "WS-01",
   "status": "staged",
   "lane": "runbook",
   "plan_marshall_plan_id": "",
   "pr": "",
   "landing": "",
-  "seq": 65
+  "seq": 2
 }

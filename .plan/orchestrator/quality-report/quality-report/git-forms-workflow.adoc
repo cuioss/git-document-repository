@@ -308,6 +308,8 @@ behaviour and one sentence to the usage guide.
 
 *Severity:* low. *Category:* adoc. *Verified:* by reading.
 
+*Fixed:* #317, `distinct-from` is gone; a unit with that clause is refused (`DocumentUnitsTest`).
+
 *Where:* `TransitionGuards.java:393-402`; ADR 0016, lines 218-219; `doc/concepts/schema-driven-documents.adoc:139-140`;
 `usage.adoc:436-438`.
 
