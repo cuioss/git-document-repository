@@ -335,7 +335,7 @@ final class TransitionRunner {
         }
         FormsResult<ContentRight> needed = reopenedFirst ? TransitionGuards.contentAfterReopening().result()
                 : saveAct.map(saving -> FormsResult.ok(new ContentRight(saving.right(), false)))
-                        .orElseGet(() -> FormsResult.of(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NO_SAVE));
+                .orElseGet(() -> FormsResult.of(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NO_SAVE));
         if (!change.edits().isEmpty()) {
             return needed;
         }
