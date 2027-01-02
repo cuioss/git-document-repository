@@ -15,6 +15,9 @@
  */
 package de.cuioss.git.document.store;
 
+import static de.cuioss.git.document.store.AnchorFixtures.commit;
+import static de.cuioss.git.document.store.AnchorFixtures.value;
+import static de.cuioss.git.document.store.AnchorFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,12 +29,9 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -50,6 +50,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 
+import de.cuioss.git.document.store.AnchorFixtures.MovableClock;
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
@@ -57,17 +58,10 @@ import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
-import org.eclipse.jgit.lib.CommitBuilder;
-import org.eclipse.jgit.lib.Constants;
-import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectInserter;
 import org.eclipse.jgit.lib.ObjectReader;
-import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Ref;
-import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.notes.Note;
 import org.eclipse.jgit.notes.NoteMap;
 import org.eclipse.jgit.revwalk.RevCommit;
@@ -113,15 +107,6 @@ class AnchorInterleavingTest {
     /** The person directory of the writers, which knows the pseudonym of every caller the test creates. */
     private final TestPersonDirectory persons = new TestPersonDirectory();
 
-    private static String word() {
-        return Generators.strings("abcdefghijklmnopqrstuvwxyz", 12, 20).next();
-    }
-
-    private static <V> V value(StoreResult<V> result) {
-        assertTrue(result.isOk(), () -> "accepted: " + result.detail());
-        return Objects.requireNonNull(result.value(), "a success carries its value");
-    }
-
     private static StoreConfiguration configuration(String provider) {
         Map<String, Object> tree = new LinkedHashMap<>();
         tree.put("save", Map.of("max-attempts", 5));
@@ -131,35 +116,6 @@ class AnchorInterleavingTest {
         tree.put("anchor", Map.of("provider", provider, "checkpoint-interval", INTERVAL.toString(),
                 "retry-interval", Duration.ofHours(12).toString()));
         return value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
-    }
-
-    /** A clock that stands still until a test moves it. */
-    private static final class MovableClock extends Clock {
-
-        private volatile Instant now;
-
-        MovableClock(Instant start) {
-            now = start;
-        }
-
-        synchronized void advance(Duration duration) {
-            now = now.plus(duration);
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return now;
-        }
     }
 
     /** The writer under test with its doubles. */
@@ -187,31 +143,6 @@ class AnchorInterleavingTest {
                 new StoreProviders(TestKeys.ed25519().source(), persons, provider), operations,
                 clock));
         return new Fixture(writer, operations, provider, clock, gitDir);
-    }
-
-    /** Writes a commit holding one generated file onto a reference of a repository, forcing the reference. */
-    private static ObjectId commit(Repository repository, String ref, ObjectId... parents) throws IOException {
-        try (ObjectInserter inserter = repository.newObjectInserter()) {
-            var tree = new TreeFormatter();
-            tree.append(word(), FileMode.REGULAR_FILE,
-                    inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8)));
-            var commit = new CommitBuilder();
-            var ident = new PersonIdent(word(), "", Instant.ofEpochSecond(100_000), ZoneOffset.UTC);
-            commit.setTreeId(inserter.insert(tree));
-            commit.setParentIds(parents);
-            commit.setAuthor(ident);
-            commit.setCommitter(ident);
-            commit.setMessage(word());
-            var id = inserter.insert(commit);
-            inserter.flush();
-            RefUpdate update = repository.updateRef(ref);
-            update.setNewObjectId(id);
-            update.setForceUpdate(true);
-            var result = update.update();
-            assertTrue(result == RefUpdate.Result.NEW || result == RefUpdate.Result.FORCED,
-                    () -> "the fixture reference is written: " + result);
-            return id;
-        }
     }
 
     /** A per-document repository whose working branch forked from {@code main}. */

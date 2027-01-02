@@ -24,10 +24,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.math.BigInteger;
-import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.HexFormat;
 
+import de.cuioss.test.generator.Generators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,6 +38,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * GDR-TSA-1 and GDR-TSA-2: the DER reader and writer of {@code git-timestamp} round-trip the types RFC 3161 needs, and
  * refuse a malformed input with the checked {@link Der.DerException}, never an unchecked exception.
  */
+@EnableGeneratorController
 @DisplayName("GDR-TSA-1: DER reader and writer")
 class DerTest {
 
@@ -128,10 +130,8 @@ class DerTest {
     @Test
     @DisplayName("Should round-trip long contents with lengths of two and three octets")
     void shouldRoundTripLongLengths() throws Exception {
-        var random = new SecureRandom();
         for (int size : new int[]{127, 128, 255, 256, 65_535, 65_536}) {
-            byte[] content = new byte[size];
-            random.nextBytes(content);
+            byte[] content = octets(size);
 
             assertArrayEquals(content, Der.parse(Der.octetString(content)).octets(), () -> "size " + size);
         }
@@ -226,8 +226,10 @@ class DerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0600", "060180", "06028001", "060188"})
-    @DisplayName("Should refuse an empty, non-minimal or truncated OBJECT IDENTIFIER")
+    @ValueSource(strings = {"0600", "060180", "06028001", "060188",
+            // an arc of 2^63, one above Long.MAX_VALUE
+            "060b2b81808080808080808000"})
+    @DisplayName("Should refuse an empty, non-minimal, truncated or too large OBJECT IDENTIFIER")
     void shouldRefuseMalformedOid(String hex) {
         assertThrows(Der.DerException.class, () -> Der.parse(HEX.parseHex(hex)).oid());
     }
@@ -235,7 +237,8 @@ class DerTest {
     @ParameterizedTest
     @ValueSource(strings = {"20261124084633", "20261124084633+0100", "20261324084633Z", "2026112408463aZ",
             "20261124084633.Z", "20261124084633.50Z", "20261124084633,5Z", "20261124084633.5aZ",
-            "20261124084633.12345678910Z"})
+            "20261124084633.12345678910Z",
+            "20261124084660Z"})
     @DisplayName("Should refuse a GeneralizedTime that is not DER in UTC")
     void shouldRefuseMalformedTime(String text) {
         byte[] encoded = Der.tlv(Der.GENERALIZED_TIME, text.getBytes(US_ASCII));
@@ -243,18 +246,37 @@ class DerTest {
         assertThrows(Der.DerException.class, () -> Der.parse(encoded).generalizedTime());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "0300",     // without the octet of the unused bits
+            "03020800", // eight unused bits
+            "030101",   // no bits, one of them unused
+            "03020701"  // an unused bit that is set
+    })
+    @DisplayName("Should refuse a BIT STRING that is not DER (X.690, 8.6.2 and 11.2)")
+    void shouldRefuseMalformedBitString(String hex) throws Exception {
+        var element = Der.parse(HEX.parseHex(hex));
+
+        assertThrows(Der.DerException.class, element::checkBitString);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0100", "0102ffff", "010101"})
+    @DisplayName("Should refuse a BOOLEAN of another length than one octet or of another value than 00 and FF")
+    void shouldRefuseMalformedBoolean(String hex) throws Exception {
+        var element = Der.parse(HEX.parseHex(hex));
+
+        assertThrows(Der.DerException.class, element::bool);
+    }
+
     @Test
-    @DisplayName("Should refuse a wrong tag, a non-canonical BOOLEAN and children of a primitive")
+    @DisplayName("Should refuse a wrong tag and children of a primitive")
     void shouldRefuseWrongTypes() throws Exception {
         var integer = Der.parse(Der.integer(1));
 
         assertAll(
                 () -> assertThrows(Der.DerException.class, integer::octets, "wrong tag"),
                 () -> assertThrows(Der.DerException.class, integer::children, "primitive"),
-                () -> assertThrows(Der.DerException.class, () -> Der.parse(HEX.parseHex("010101")).bool(),
-                        "boolean 01"),
-                () -> assertThrows(Der.DerException.class, () -> Der.parse(HEX.parseHex("03020701")).checkBitString(),
-                        "unused bits"),
                 () -> assertThrows(Der.DerException.class,
                         () -> Der.parse(Der.explicit(0, Der.concat(Der.integer(1), Der.integer(2)))).inner(),
                         "two elements under an explicit tag"));
@@ -263,11 +285,10 @@ class DerTest {
     @Test
     @DisplayName("Should never throw an unchecked exception on random input")
     void shouldSurviveRandomInput() {
-        var random = new SecureRandom();
+        var sizes = Generators.integers(0, 63);
         assertDoesNotThrow(() -> {
             for (int run = 0; run < 2_000; run++) {
-                byte[] input = new byte[random.nextInt(64)];
-                random.nextBytes(input);
+                byte[] input = octets(sizes.next());
                 try {
                     walk(Der.parse(input), 0);
                 } catch (Der.DerException e) {
@@ -275,6 +296,15 @@ class DerTest {
                 }
             }
         }, "no unchecked exception escapes the reader");
+    }
+
+    private static byte[] octets(int size) {
+        var octets = Generators.integers(0, 0xFF);
+        byte[] drawn = new byte[size];
+        for (int index = 0; index < size; index++) {
+            drawn[index] = octets.next().byteValue();
+        }
+        return drawn;
     }
 
     private static void walk(Der.Element element, int depth) throws Der.DerException {

@@ -1044,12 +1044,12 @@ public final class StoreWriter implements AutoCloseable {
      * the provider for a proof of every pending subject, the commit of each version (unless
      * {@code anchor.versions} is {@code false}) and each checkpoint without a note in
      * {@code refs/notes/anchors/<provider>}, oldest first; each proof is written as a base64 note and pushed with lease
-     * right after. A refusal of the provider or a failed push leaves the subject pending and is logged once
-     * ({@code GIT_STORE-111}); an empty proof counts as a refusal of the provider. {@link Anchoring#reason()} tells why
-     * the first pending subject got no proof: the outcome and, after a colon, a detail of the store or one the provider
-     * declares ({@link AnchorProvider#refusalDetails()}). A due checkpoint that is not made stops no version: the
-     * proofs of the pending subjects are asked for first, and the due check then ends as
-     * {@link StoreOutcome#INCOMPLETE}, logged as {@code GIT_STORE-118}; its detail names the checkpoint and, when a
+     * right after. A refusal of the provider leaves the subject pending and is logged once ({@code GIT_STORE-111}), so
+     * does a failed push ({@code GIT_STORE-112}); an empty proof counts as a refusal of the provider.
+     * {@link Anchoring#reason()} tells why the first pending subject got no proof: the outcome and, after a colon, a
+     * detail of the store or one the provider declares ({@link AnchorProvider#refusalDetails()}). A due checkpoint that
+     * is not made stops no version: the proofs of the pending subjects are asked for first, and the due check then ends
+     * as {@link StoreOutcome#INCOMPLETE}, logged as {@code GIT_STORE-118}; its detail names the checkpoint and, when a
      * subject got no proof in that due check, the reason of that too. An exception of the provider is not
      * caught: it ends the due check with the subject pending and propagates unchanged to the caller. The references the
      * fetch of the due check moved reach the indexes and the listeners also when the due check ends early or by an
@@ -1065,21 +1065,23 @@ public final class StoreWriter implements AutoCloseable {
      * @return {@link StoreOutcome#OK} with the anchored and the pending subjects and the reason the first pending one
      *         got no proof; {@link StoreOutcome#INCOMPLETE} with the detail
      *         {@code anchor: <checkpoint tag>: not kept}, {@code anchor: the local tag of a kept checkpoint was not
-     *         written} or {@code anchor: a due checkpoint was not written: <outcome>} for a due checkpoint that was not
-     *         made, after the proofs of the pending subjects were asked for, followed by
+     *         written}, {@code anchor: the highest checkpoint number 999999999 is taken} or
+     *         {@code anchor: a due checkpoint was not written: <outcome>} for a due checkpoint that was not made, after
+     *         the proofs of the pending subjects were asked for, followed by
      *         {@code ; a subject stays pending: <reason>} when one of them got none; or the non-success that ended the
      *         due check before any subject was asked for, for example the passed-on outcome of its fetch, the passed-on
      *         {@link de.cuioss.git.document.core.GitOutcome#FAILED} for a clone or a fetched commit the hold of that
      *         fetch cannot read (GDR-STORE-26), {@link StoreOutcome#INCOMPLETE} with the detail
-     *         {@code anchor: <class name of the exception>} for an {@link java.io.IOException} or a JGit
-     *         {@code LargeObjectException} of the clone while it repaired or planned, {@link StoreOutcome#REFUSED} with
-     *         the detail {@code <notes reference>: 1000000 notes, the most of a notes tree, nothing is anchored} while
-     *         a subject is pending and the notes of the provider hold the most notes of a notes tree
+     *         {@code anchor: <class name of the exception>} for an {@link java.io.IOException} of the clone while it
+     *         repaired or planned, {@code CorruptObjectException} for an object too large to load,
+     *         {@link StoreOutcome#REFUSED} with the detail
+     *         {@code <notes reference>: 1000000 notes, the most of a notes tree, nothing is anchored} while a subject
+     *         is pending and the notes of the provider hold the most notes of a notes tree
      *         ({@link de.cuioss.git.document.core.GitNotes#MAX_NOTES}), before a proof is asked for,
-     *         {@link StoreOutcome#REFUSED} with
-     *         the detail {@code anchor: the writer is closed} after {@link #close()}, or {@link StoreOutcome#REFUSED}
-     *         with the detail {@code anchor: refused inside a callback that holds a lock of the clone} for a call from a
-     *         thread that holds a lock of the clone
+     *         {@link StoreOutcome#REFUSED} with the detail {@code anchor: the writer is closed} after {@link #close()},
+     *         or {@link StoreOutcome#REFUSED} with the detail
+     *         {@code anchor: refused inside a callback that holds a lock of the clone} for a call from a thread that
+     *         holds a lock of the clone
      */
     public StoreResult<Anchoring> anchor() {
         return binaries.storeClone().schedules().anchor();

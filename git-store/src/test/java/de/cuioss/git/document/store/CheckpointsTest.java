@@ -15,6 +15,11 @@
  */
 package de.cuioss.git.document.store;
 
+import static de.cuioss.git.document.store.AnchorFixtures.commit;
+import static de.cuioss.git.document.store.AnchorFixtures.setRef;
+import static de.cuioss.git.document.store.AnchorFixtures.value;
+import static de.cuioss.git.document.store.AnchorFixtures.versionReference;
+import static de.cuioss.git.document.store.AnchorFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -27,11 +32,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -41,6 +44,7 @@ import java.util.Objects;
 import java.util.TreeMap;
 
 
+import de.cuioss.git.document.store.AnchorFixtures.MovableClock;
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.ReferenceListingException;
 import de.cuioss.git.document.core.RemotePolicy;
@@ -99,15 +103,6 @@ class CheckpointsTest {
     @TempDir
     Path temp;
 
-    private static String word() {
-        return Generators.strings("abcdefghijklmnopqrstuvwxyz", 12, 20).next();
-    }
-
-    private static <V> V value(StoreResult<V> result) {
-        assertTrue(result.isOk(), () -> "accepted: " + result.detail());
-        return Objects.requireNonNull(result.value(), "a success carries its value");
-    }
-
     private static StoreConfiguration configuration(String provider) {
         Map<String, Object> tree = new LinkedHashMap<>();
         tree.put("save", Map.of("max-attempts", 3));
@@ -117,35 +112,6 @@ class CheckpointsTest {
         tree.put("anchor", Map.of("provider", provider, "checkpoint-interval", INTERVAL.toString(),
                 "retry-interval", Duration.ofHours(12).toString()));
         return value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
-    }
-
-    /** A clock that stands still until a test moves it. */
-    private static final class MovableClock extends Clock {
-
-        private volatile Instant now;
-
-        MovableClock(Instant start) {
-            now = start;
-        }
-
-        void advance(Duration duration) {
-            now = now.plus(duration);
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return now;
-        }
     }
 
     /** The writer under test with its doubles. */
@@ -173,40 +139,6 @@ class CheckpointsTest {
         var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(provider.id()), List.of(),
                 new StoreProviders(signing, new TestPersonDirectory(), provider), operations, clock));
         return new Fixture(writer, operations, signing, provider, user, clock, gitDir);
-    }
-
-    /** Writes a commit holding one generated file at a time onto a reference, forcing the reference. */
-    private static ObjectId commit(Repository repository, String ref, Instant time, ObjectId... parents)
-            throws IOException {
-        try (ObjectInserter inserter = repository.newObjectInserter()) {
-            var tree = new TreeFormatter();
-            tree.append(word(), FileMode.REGULAR_FILE,
-                    inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8)));
-            var commit = new CommitBuilder();
-            var ident = new PersonIdent(word(), "", time, ZoneOffset.UTC);
-            commit.setTreeId(inserter.insert(tree));
-            commit.setParentIds(parents);
-            commit.setAuthor(ident);
-            commit.setCommitter(ident);
-            commit.setMessage(word());
-            var id = inserter.insert(commit);
-            inserter.flush();
-            setRef(repository, ref, id);
-            return id;
-        }
-    }
-
-    private static ObjectId commit(Repository repository, String ref, ObjectId... parents) throws IOException {
-        return commit(repository, ref, Instant.now(), parents);
-    }
-
-    private static void setRef(Repository repository, String ref, ObjectId id) throws IOException {
-        RefUpdate update = repository.updateRef(ref);
-        update.setNewObjectId(id);
-        update.setForceUpdate(true);
-        var result = update.update();
-        assertTrue(result == RefUpdate.Result.NEW || result == RefUpdate.Result.FORCED
-                || result == RefUpdate.Result.FAST_FORWARD, () -> "the fixture reference is written: " + result);
     }
 
     private static @Nullable ObjectId tip(Repository repository, String ref) throws IOException {
@@ -706,6 +638,31 @@ class CheckpointsTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-16: no checkpoint follows the highest number, and the pending versions are anchored all the same")
+    void noCheckpointAfterTheHighestNumber(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var main = commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+        var version = FixtureRefs.versionCommit(repository, versionReference(), Instant.ofEpochSecond(200_000));
+        setRef(repository, StoreReferences.CHECKPOINTS + "999999999", main);
+
+        try (var fixture = open(remote)) {
+            var anchoring = fixture.writer().anchor();
+
+            String detail = "anchor: the highest checkpoint number 999999999 is taken";
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, detail), anchoring,
+                            "the due check tells that its checkpoint was not made"),
+                    () -> assertEquals(List.of(main, version), fixture.provider().subjects(),
+                            "the pending subjects were anchored"),
+                    () -> assertEquals(1, notMade(detail), "logged once as GIT_STORE-118"),
+                    () -> assertNull(tip(repository, StoreReferences.CHECKPOINTS + "1000000000"),
+                            "no tag no reader takes for a checkpoint"),
+                    () -> assertNull(cloneTip(fixture, StoreReferences.retainedCheckpoints() + "1000000000"),
+                            "none is kept"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-16: a newest checkpoint dated a year after the clock does not stop the next checkpoint")
     void newestCheckpointDatedAhead(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();
@@ -835,11 +792,6 @@ class CheckpointsTest {
                 .map(logRecord -> String.valueOf(logRecord.getMessage()))
                 .filter(message -> message.contains(GitStoreLogMessages.WARN.CHECKPOINT_NOT_MADE
                         .resolveIdentifierString()) && message.endsWith(reason)).count();
-    }
-
-    private static String versionReference() {
-        var collection = value(DocumentCollection.of("c" + word(), DocumentCollection.Kind.PER_DOCUMENT));
-        return StoreReferences.version(value(DocumentKey.of(collection, Ulid.next())), 1);
     }
 
     private static @Nullable ObjectId cloneTip(Fixture fixture, String ref) throws IOException {

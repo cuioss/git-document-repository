@@ -114,12 +114,23 @@ final class TimeStampRequests {
      * @return the digest
      */
     static byte[] sha256(byte[] data) {
+        return digest("SHA-256", data);
+    }
+
+    /**
+     * Computes a digest of this module: SHA-1, SHA-256, SHA-384 or SHA-512.
+     *
+     * @param algorithm the JCA name of the algorithm
+     * @param data      the octets
+     * @return the digest
+     */
+    static byte[] digest(String algorithm, byte[] data) {
         try {
-            return MessageDigest.getInstance("SHA-256").digest(data);
+            return MessageDigest.getInstance(algorithm).digest(data);
         } catch (NoSuchAlgorithmException e) {
-            // every Java SE implementation must support SHA-256 (MessageDigest, "Java Security Standard Algorithm
-            // Names"), so this is a broken platform, not an outcome
-            throw new IllegalStateException("SHA-256 is not available", e);
+            // SHA-1, SHA-256, SHA-384 and SHA-512 are required of every Java SE implementation (MessageDigest, "Java
+            // Security Standard Algorithm Names"), so this is a broken platform, not an outcome
+            throw new IllegalStateException("digest not available: " + algorithm, e);
         }
     }
 
@@ -157,10 +168,10 @@ final class TimeStampRequests {
      * Reads the token from a reply.
      *
      * @param reply the {@code TimeStampResp}
-     * @return {@link StoreOutcome#OK} with the DER encoding of the {@code TimeStampToken}; {@link StoreOutcome#REFUSED}
-     *         with {@value #REPLY_UNREADABLE}, {@value #NO_TOKEN} or one of the defined statuses that grant no token
+     * @return {@link StoreOutcome#OK} with the token and its {@code TSTInfo}; {@link StoreOutcome#REFUSED} with
+     *         {@value #REPLY_UNREADABLE}, {@value #NO_TOKEN} or one of the defined statuses that grant no token
      */
-    static StoreResult<byte[]> token(byte[] reply) {
+    static StoreResult<Token> token(byte[] reply) {
         try {
             List<Der.Element> response = Der.parse(reply.clone()).children(Der.TAG_SEQUENCE);
             if (response.isEmpty() || response.size() > 2) {
@@ -177,9 +188,8 @@ final class TimeStampRequests {
                 return StoreResult.of(StoreOutcome.REFUSED, NO_TOKEN);
             }
             byte[] token = response.get(1).expect(Der.TAG_SEQUENCE).encoded();
-            tstInfo(token);
-            return StoreResult.ok(token);
-        } catch (Der.DerException e) {
+            return StoreResult.ok(new Token(token, tstInfo(token)));
+        } catch (Der.DerException _) {
             return StoreResult.of(StoreOutcome.REFUSED, REPLY_UNREADABLE);
         }
     }
@@ -317,6 +327,30 @@ final class TimeStampRequests {
             throw new Der.DerException("not a TSTInfo");
         }
         return encapsulated.get(1).expect(Der.contextConstructed(0)).inner().octets();
+    }
+
+    /**
+     * The token of a reply with the {@code TSTInfo} it encapsulates, whose signature is not checked.
+     */
+    static final class Token {
+
+        private final byte[] encoded;
+        private final TstInfo info;
+
+        private Token(byte[] encoded, TstInfo info) {
+            this.encoded = encoded;
+            this.info = info;
+        }
+
+        /** @return a copy of the DER encoding of the {@code TimeStampToken} */
+        byte[] encoded() {
+            return encoded.clone();
+        }
+
+        /** @return the {@code TSTInfo} the token encapsulates */
+        TstInfo info() {
+            return info;
+        }
     }
 
     /**

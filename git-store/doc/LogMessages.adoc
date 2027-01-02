@@ -56,7 +56,7 @@ may carry a document id, a principal, a key or a commit message.
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-18[GDR-STORE-18]): the repository alias, the full object id of
 the subject, the time of the statement (UTC, ISO 8601 with seconds), its sequence number and the SHA-256 of the proof
 in lowercase hex, nothing else; never the key reference, key material or the detail of the anchor key source. The
-record lets the operator's log pipeline keep a copy of the chain outside Git. It records the signing, not the
+record lets the operator's log pipeline keep the hash of every proof. It records the signing, not the
 publication: it is logged when the proof is made, before its note is written. A proof whose push failed while the
 notes tip stayed the same is kept under its local-only reference and published by a later due check without the
 provider signing it again; only a proof whose notes tip moved is dropped, and a later due check signs a new one, so
@@ -207,9 +207,10 @@ exception. A new commit of the source retries the document; a change of its file
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-16[GDR-STORE-16]): the repository alias and the reason. The
 reasons are `the list of references is above 16777216 bytes`, after which the due check goes on and ends as a
 success, and those that end it as `INCOMPLETE` once the proofs of the pending versions were asked for:
-`anchor: refs/tags/checkpoints/<n>: not kept`, `anchor: the local tag of a kept checkpoint was not written` and
-`anchor: a due checkpoint was not written: <outcome>`. Never the detail of the signing key source. Every due check
-logs it again while the cause remains; a failed push of the tag is `GIT_STORE-112` and not this record.
+`anchor: the highest checkpoint number 999999999 is taken`, `anchor: refs/tags/checkpoints/<n>: not kept`,
+`anchor: the local tag of a kept checkpoint was not written` and `anchor: a due checkpoint was not written: <outcome>`.
+Never the detail of the signing key source. Every due check logs it again while the cause remains; a failed push of the
+tag is `GIT_STORE-112` and not this record.
 |GIT_STORE-119 |GIT_STORE |The newest checkpoint of repository %s, number %s, is dated after the clock; the next one does not wait for the interval
 |Logged by a due check that does not wait for `anchor.checkpoint-interval`, because the
 committer time of the newest checkpoint lies more than five minutes after the clock of the store

@@ -397,8 +397,10 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
             return retype(provider);
         }
         String providerId = provider.value();
-        if (providerId != null && !RepositoryRegistry.ALIAS.matcher(providerId).matches()) {
-            // the id becomes part of the notes reference refs/notes/anchors/<id>, so it uses the alias alphabet
+        if (providerId != null && (!RepositoryRegistry.ALIAS.matcher(providerId).matches()
+                || StoreReferences.retainedCheckpoints().equals(StoreReferences.ANCHORING + providerId + "/"))) {
+            // the id becomes part of the notes reference refs/notes/anchors/<id>, so it uses the alias alphabet; the id
+            // checkpoints would keep its proofs below the kept checkpoints, whose repair deletes them
             return tree.malformed(ANCHOR_PROVIDER);
         }
         var versions = tree.bool(ANCHOR_VERSIONS);

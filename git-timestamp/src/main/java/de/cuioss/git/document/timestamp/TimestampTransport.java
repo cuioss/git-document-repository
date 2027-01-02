@@ -101,7 +101,10 @@ final class TimestampTransport {
     /** The largest reply read: 1 MiB. */
     static final int MAX_REPLY_BYTES = 1 << 20;
 
-    /** The detail of an authority that cannot be reached: connection refused, timeout or another I/O failure. */
+    /**
+     * The detail of an authority that cannot be reached: connection refused, timeout or another I/O failure. The simple
+     * class name of the exception follows where there is one.
+     */
     static final String UNREACHABLE = "rfc3161: authority unreachable";
 
     /**
@@ -248,7 +251,8 @@ final class TimestampTransport {
      *
      * @param request the DER encoding of the {@code TimeStampReq}
      * @return {@link StoreOutcome#OK} with the octets of the reply; {@link StoreOutcome#UNAVAILABLE} with
-     *         {@value #UNREACHABLE} (also for a reply not complete within the deadline), {@value #INTERRUPTED}, or
+     *         {@value #UNREACHABLE}, alone for a reply body not complete within the deadline, else followed by a colon
+     *         and the simple class name of the exception that ended the exchange, {@value #INTERRUPTED}, or
      *         {@value #CLIENT_UNAVAILABLE} when the shared client cannot be built, without contacting the authority;
      *         {@link StoreOutcome#REFUSED} for another HTTP status than 200, with {@value #WRONG_CONTENT_TYPE}, with
      *         {@value #REPLY_TOO_LARGE}, with {@value #HEADER_LOGGING} for a credentialed request while the HTTP client
@@ -306,7 +310,8 @@ final class TimestampTransport {
                 Thread.currentThread().interrupt();
                 return StoreResult.of(StoreOutcome.UNAVAILABLE, INTERRUPTED);
             }
-            return StoreResult.of(StoreOutcome.UNAVAILABLE, UNREACHABLE);
+            // the class tells an outage from a failed TLS check; the message may name the host (GDR-NFR-3)
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, UNREACHABLE + ": " + e.getClass().getSimpleName());
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             return StoreResult.of(StoreOutcome.UNAVAILABLE, INTERRUPTED);
@@ -327,7 +332,7 @@ final class TimestampTransport {
      * @param deadline  the deadline in {@link System#nanoTime()}
      * @param scheduler the scheduler of the close at the deadline
      * @return the reply, {@value #REPLY_TOO_LARGE} or {@value #UNREACHABLE} for a body not complete in time
-     * @throws IOException if the body cannot be read
+     * @throws IOException if the body cannot be read for another reason than the deadline
      */
     static StoreResult<byte[]> readBody(InputStream body, long deadline, ScheduledExecutorService scheduler)
             throws IOException {
@@ -344,6 +349,13 @@ final class TimestampTransport {
         byte[] reply;
         try {
             reply = body.readNBytes(MAX_REPLY_BYTES + 1);
+        } catch (IOException e) {
+            if (interruption(e) || (settled.compareAndSet(false, true) && System.nanoTime() - deadline <= 0)) {
+                throw e;
+            }
+            // the deadline ended the read, by the close or by the request timeout of the client: the class of the
+            // exception names no reason of the authority
+            return StoreResult.of(StoreOutcome.UNAVAILABLE, UNREACHABLE);
         } finally {
             close.cancel(false);
         }

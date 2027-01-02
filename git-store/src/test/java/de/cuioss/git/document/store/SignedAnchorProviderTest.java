@@ -15,6 +15,7 @@
  */
 package de.cuioss.git.document.store;
 
+import static de.cuioss.git.document.store.AnchorFixtures.value;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -32,19 +33,16 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
 
 
+import de.cuioss.git.document.store.AnchorFixtures.MovableClock;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
@@ -93,11 +91,6 @@ class SignedAnchorProviderTest {
             bytes[index] = Generators.integers(0, 255).next().byteValue();
         }
         return ObjectId.fromRaw(bytes);
-    }
-
-    private static <V> V value(StoreResult<V> result) {
-        assertTrue(result.isOk(), () -> "a success: " + result.outcome() + " " + result.detail());
-        return Objects.requireNonNull(result.value(), "a success carries its value");
     }
 
     private static SshSignatures.AcceptedKey accepted(TestKeys.Ed25519 key) {
@@ -562,18 +555,19 @@ class SignedAnchorProviderTest {
         }
 
         @Test
-        @DisplayName("GDR-STORE-18: the proof is copied before it is read, so the caller's buffer is not used afterwards")
-        void defensiveCopy() throws Exception {
+        @DisplayName("GDR-STORE-18: no proof follows one of the largest sequence number")
+        void nothingFollowsExhaustedSequence() throws Exception {
             var provider = provider();
             var subject = objectId();
-            byte[] proof = value(provider.obtain(alias, subject, START, new byte[0]));
-            byte[] original = proof.clone();
-
-            var result = provider.verify(subject, proof, new byte[0]);
+            byte[] exhausted = sign(new AnchorStatement(objectId(), START, Long.MAX_VALUE,
+                    AnchorStatement.sha256(new byte[0])));
+            var gap = StoreResult.of(StoreOutcome.CHAIN_BROKEN, SignedAnchorProvider.CHAIN_SEQUENCE_GAP);
 
             assertAll(
-                    () -> assertEquals(StoreResult.ok(START), result, "verified"),
-                    () -> assertArrayEquals(original, proof, "the caller's buffer is unchanged"));
+                    () -> assertEquals(gap, provider.verify(subject, sign(new AnchorStatement(subject, START, 1, null)),
+                            exhausted), "a chain that starts again"),
+                    () -> assertEquals(gap, provider.verify(subject, sign(new AnchorStatement(subject, START,
+                            Long.MAX_VALUE, AnchorStatement.sha256(exhausted))), exhausted), "the same number again"));
         }
     }
 
@@ -771,35 +765,6 @@ class SignedAnchorProviderTest {
         @Override
         public StoreResult<String> publicKey(String keyReference) {
             return StoreResult.of(outcome, "the source failed: " + secret);
-        }
-    }
-
-    /** A clock whose instant a test sets. */
-    private static final class MovableClock extends Clock {
-
-        private final AtomicReference<Instant> instant;
-
-        MovableClock(Instant start) {
-            this.instant = new AtomicReference<>(start);
-        }
-
-        void set(Instant next) {
-            instant.set(next);
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return instant.get();
         }
     }
 }

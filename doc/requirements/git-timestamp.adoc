@@ -14,6 +14,8 @@ xref:../../git-timestamp/doc/design.adoc[`git-timestamp` Design].
 == GDR-TSA-1: RFC 3161 Anchor Provider
 
 * For an object id the provider must obtain an RFC 3161 timestamp token from the configured timestamp authority.
+* An unknown key of the section `timestamp` must be refused as `MALFORMED`.
+* The reason of an authority that cannot be reached must tell a failed connection from a failed TLS check.
 * The module must decide nothing about which commits are anchored and handle no notes or pushes.
 
 Design: xref:../../git-timestamp/doc/design.adoc#GDR-TSA-1[GDR-TSA-1].
@@ -25,5 +27,7 @@ Design: xref:../../git-timestamp/doc/design.adoc#GDR-TSA-1[GDR-TSA-1].
 ** the time the token proves;
 ** imprint mismatch;
 ** signature invalid, also for a token that cannot be read.
+* A certificate of `timestamp.trust` that is not one of a CA must vouch only for the tokens it signs itself, never for
+  a certificate it issued.
 
 Design: xref:../../git-timestamp/doc/design.adoc#GDR-TSA-2[GDR-TSA-2].

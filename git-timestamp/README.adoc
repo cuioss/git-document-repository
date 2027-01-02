@@ -45,7 +45,7 @@ returning its `StoreResult`; brings `git-core`, JGit and `cui-java-tools`
 |===
 
 The module also requires `java.net.http`. RFC 3161 adds no dependency (no Bouncy Castle). The test scope adds
-`git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger` and ArchUnit, none reaching a consumer.
+`git-testing`, JUnit 5, `cui-test-generator`, `cui-test-juli-logger`, ArchUnit and EasyMock, none reaching a consumer.
 
 == Packages and entry types
 

@@ -318,11 +318,17 @@ final class AnchorNotes {
      * Decodes the base64 content of a note.
      *
      * @param note the content of a note
-     * @return the proof, or {@code null} when the note is no base64
+     * @return the proof, or {@code null} when the note is no base64 or holds no octet
      */
     static byte @Nullable [] decode(byte[] note) {
         try {
-            return Base64.getDecoder().decode(new String(note, US_ASCII).strip());
+            byte[] proof = Base64.getDecoder().decode(new String(note, US_ASCII).strip());
+            if (proof.length > 0) {
+                return proof;
+            }
+            // no provider returns an empty proof, and an empty predecessor means the start of a chain
+            LOGGER.debug("An anchor note is empty");
+            return null;
         } catch (IllegalArgumentException _) {
             LOGGER.debug("An anchor note is no base64");
             return null;

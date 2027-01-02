@@ -70,7 +70,7 @@ import org.jspecify.annotations.Nullable;
  * <li>The signed attributes carry an ESS {@code signingCertificate} (RFC 2634, 5.4, its certificate hash SHA-1), a
  * {@code signingCertificateV2} (<a href="https://www.rfc-editor.org/rfc/rfc5035">RFC 5035</a>, 3, its hash algorithm
  * SHA-256 by default) or both, each at most once, as RFC 3161, 2.4.2 and
- * <a href="https://www.rfc-editor.org/rfc/rfc5816">RFC 5816</a>, 2.2.1 require; RFC 5035, 5.4 evaluates two present
+ * <a href="https://www.rfc-editor.org/rfc/rfc5816">RFC 5816</a>, 2.2.1 require; RFC 5035, 2 evaluates two present
  * attributes independently. The first certificate identifier of every present attribute names the signer certificate
  * by hash (RFC 2634, 5.4; RFC 5035, 3). The signer certificate is looked up among the certificates the token carries
  * and those of {@code timestamp.trust}: it must match every such hash and the {@code sid} of the {@code SignerInfo}
@@ -97,9 +97,11 @@ import org.jspecify.annotations.Nullable;
  * ({@code jdk.certpath.disabledAlgorithms}) refuse a disabled key of it as they refuse one on a path (observed in
  * OpenJDK 25.0.3; no other JDK was checked). A signer of {@code timestamp.trust} issued by another certificate has no
  * path to itself and is only checked for its validity at the time the token states, so those constraints do not reach
- * its key: a recorded limit. Revocation checking is
- * off: the module reaches no network for a verification, and a revocation status of the time of stamping is not part
- * of the token.</li>
+ * its key: a recorded limit. A certificate of {@code timestamp.trust} ends a path only when its basic constraints
+ * assert {@code cA} (RFC 5280, 4.2.1.9); any other, a version 1 certificate included, is trusted for the tokens it
+ * signs itself and for nothing it issued. The validity of the certificate that ends a path is not checked (RFC 5280,
+ * 6.1: the trust anchor is an input and no part of the path). Revocation checking is off: the module reaches no
+ * network for a verification, and a revocation list carried in the token is not evaluated.</li>
  * <li>When the {@code TSTInfo} carries the optional {@code tsa}, it is one of the subject names of the signer
  * certificate (RFC 3161, 2.4.2: "MUST correspond to one of the subject names included in the certificate"): a
  * non-empty {@code directoryName} equal to the subject distinguished name by {@link X500Principal#equals}, every other
@@ -341,7 +343,12 @@ final class TimeStampTokens {
         return certificates;
     }
 
-    private static CertificateFactory x509Factory() {
+    /**
+     * Returns a factory of X.509 certificates.
+     *
+     * @return the factory
+     */
+    static CertificateFactory x509Factory() {
         try {
             return CertificateFactory.getInstance("X.509");
         } catch (CertificateException e) {
@@ -383,10 +390,10 @@ final class TimeStampTokens {
             throw new Rejected(ATTRIBUTES_MISMATCH);
         }
         // RFC 5652, 11.2 and 5.4: the message digest is the digest of the content octets of eContent
-        if (messageDigest == null || !MessageDigest.isEqual(messageDigest, digest(digest, content))) {
+        if (messageDigest == null || !MessageDigest.isEqual(messageDigest, TimeStampRequests.digest(digest, content))) {
             throw new Rejected(ATTRIBUTES_MISMATCH);
         }
-        // RFC 3161, 2.4.2 and RFC 5816, 2.2.1: a signing certificate attribute must be present; RFC 5035, 5.4: when
+        // RFC 3161, 2.4.2 and RFC 5816, 2.2.1: a signing certificate attribute must be present; RFC 5035, 2: when
         // both are present, they are evaluated independently
         List<EssCertId> identifiers = new ArrayList<>(2);
         if (signingCertificate != null) {
@@ -436,7 +443,7 @@ final class TimeStampTokens {
             return false;
         }
         for (EssCertId identifier : identifiers) {
-            if (!MessageDigest.isEqual(identifier.hash(), digest(identifier.algorithm(), encoded))) {
+            if (!MessageDigest.isEqual(identifier.hash(), TimeStampRequests.digest(identifier.algorithm(), encoded))) {
                 return false;
             }
         }
@@ -861,9 +868,18 @@ final class TimeStampTokens {
                 throw new Rejected(UNTRUSTED);
             }
         }
-        if (!new PathSearch(carried, trust, parameters(trust, date)).search(signer)) {
+        // RFC 5280, 4.2.1.9 and 6.1.4 (k): only a certificate of a CA issues another. The PKIX validator checks that of
+        // the certificates of a path and not of its anchor, so a trusted certificate that is no CA is no anchor
+        List<X509Certificate> authorities = trust.stream().filter(TimeStampTokens::isAuthority).toList();
+        if (authorities.isEmpty()
+                || !new PathSearch(carried, authorities, parameters(authorities, date)).search(signer)) {
             throw new Rejected(UNTRUSTED);
         }
+    }
+
+    /** Tells whether a certificate is one of a CA: its basic constraints assert {@code cA} (RFC 5280, 4.2.1.9). */
+    private static boolean isAuthority(X509Certificate certificate) {
+        return certificate.getBasicConstraints() >= 0;
     }
 
     /** Tells whether a certificate is self-issued: its subject is its issuer (RFC 5280, 6.1). */
@@ -891,10 +907,10 @@ final class TimeStampTokens {
         try {
             parameters = new PKIXParameters(trustAnchors);
         } catch (InvalidAlgorithmParameterException _) {
-            // only an empty set of anchors is refused, and timestamp.trust is never empty
+            // only an empty set of anchors is refused, and no caller passes one
             throw new Rejected(UNTRUSTED);
         }
-        // no network is reached for a verification; the token holds no revocation status of its time
+        // no network is reached for a verification; a revocation list the token carries is not evaluated
         parameters.setRevocationEnabled(false);
         parameters.setDate(date);
         return parameters;
@@ -912,7 +928,7 @@ final class TimeStampTokens {
      * The search runs depth-first from the signer: each step follows a carried certificate whose subject is the issuer
      * of the last certificate, every such certificate is tried, a certificate already on the path is not added again,
      * and a path holds at most {@value #MAX_PATH_LENGTH} certificates. A path whose last certificate is issued under
-     * the name of a trusted certificate is validated, and the first that validates is accepted. At most
+     * the name of a trusted CA is validated, and the first that validates is accepted. At most
      * {@value #MAX_CANDIDATES} paths are examined, so a token cannot make the search unbounded.
      */
     private static final class PathSearch {
@@ -999,16 +1015,6 @@ final class TimeStampTokens {
             throw new Rejected(ALGORITHM_UNSUPPORTED);
         }
         return name;
-    }
-
-    private static byte[] digest(String algorithm, byte[] data) {
-        try {
-            return MessageDigest.getInstance(algorithm).digest(data);
-        } catch (NoSuchAlgorithmException e) {
-            // SHA-1, SHA-256, SHA-384 and SHA-512 are required of every Java SE implementation (MessageDigest, "Java
-            // Security Standard Algorithm Names"), so this is a broken platform, not an outcome
-            throw new IllegalStateException("digest not available: " + algorithm, e);
-        }
     }
 
     /**

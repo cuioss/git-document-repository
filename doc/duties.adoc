@@ -544,6 +544,11 @@ Some duties lie in what the application configures and wires at its start.
 |A token of another signer verifies as a proof.
 |xref:../git-timestamp/doc/usage.adoc#_trust_an_authority[Using `git-timestamp`, Trust an authority]
 
+|Add a new certificate of the authority to `timestamp.trust`, and never remove one a stored proof needs.
+|operator
+|The stored proofs below the removed certificate no longer verify.
+|xref:../git-timestamp/doc/usage.adoc#_trust_an_authority[Using `git-timestamp`, Trust an authority]
+
 |With `timestamp.credentials` set, run without debug logging that prints a request.
 |operator
 |The module refuses the request, so that the token is not logged: versions stay without a proof of that provider.
