@@ -88,6 +88,14 @@ final class TestTimestampAuthority implements AutoCloseable {
     enum Answer {
         /** A granted token. */
         GRANT,
+        /** A granted token with the status {@code grantedWithMods} (1). */
+        GRANT_WITH_MODS,
+        /** The status {@code granted} (0), without a token. */
+        GRANT_WITHOUT_TOKEN,
+        /** A granted token without a nonce. */
+        WITHOUT_NONCE,
+        /** A granted token whose imprint holds the digest of the request under the algorithm SHA-512. */
+        OTHER_HASH_ALGORITHM,
         /** The status {@code rejection} (2), without a token. */
         REJECTION,
         /** A granted token carrying another nonce than the request. */
@@ -290,6 +298,8 @@ final class TestTimestampAuthority implements AutoCloseable {
                 case UNREADABLE -> send(exchange, 200, TimestampTransport.REPLY, new byte[]{0x30, 0x05, 0x01});
                 case REJECTION -> send(exchange, 200, TimestampTransport.REPLY,
                         Der.sequence(Der.sequence(Der.integer(2))));
+                case GRANT_WITHOUT_TOKEN -> send(exchange, 200, TimestampTransport.REPLY,
+                        Der.sequence(Der.sequence(Der.integer(TimeStampRequests.GRANTED))));
                 case WRONG_CONTENT_TYPE -> send(exchange, 200, "application/octet-stream", granted(request, current));
                 default -> send(exchange, 200, TimestampTransport.REPLY, granted(request, current));
             }
@@ -365,10 +375,13 @@ final class TestTimestampAuthority implements AutoCloseable {
         List<byte[]> fields = new ArrayList<>(List.of(
                 Der.integer(1),
                 Der.oid(POLICY),
-                TimeStampRequests.messageImprint(imprint),
+                current == Answer.OTHER_HASH_ALGORITHM ? imprintOfSha512(imprint)
+                        : TimeStampRequests.messageImprint(imprint),
                 Der.integer(serials.getAndIncrement()),
-                Der.generalizedTime(Instant.now()),
-                Der.integer(nonce)));
+                Der.generalizedTime(Instant.now())));
+        if (current != Answer.WITHOUT_NONCE) {
+            fields.add(Der.integer(nonce));
+        }
         if (current == Answer.WRONG_TSA) {
             // the subject of the untrusted signer is no name of the signer of this authority
             fields.add(tsa(directoryName(TestCertificates.name(untrustedSigner))));
@@ -380,7 +393,19 @@ final class TestTimestampAuthority implements AutoCloseable {
             default -> signer;
         };
         byte[] token = token(by, tstInfo, request.certReq());
-        return Der.sequence(Der.sequence(Der.integer(TimeStampRequests.GRANTED)), token);
+        int status = current == Answer.GRANT_WITH_MODS ? TimeStampRequests.GRANTED_WITH_MODS
+                : TimeStampRequests.GRANTED;
+        return Der.sequence(Der.sequence(Der.integer(status)), token);
+    }
+
+    /**
+     * Encodes a {@code MessageImprint} (RFC 3161, 2.4.1) that names the hash algorithm SHA-512.
+     *
+     * @param digest the octets of the hashed message, written as given
+     * @return the DER of the {@code MessageImprint}
+     */
+    static byte[] imprintOfSha512(byte[] digest) {
+        return Der.sequence(Der.sequence(Der.oid(TokenBuilder.DIGEST_OIDS.get("SHA-512"))), Der.octetString(digest));
     }
 
     /**
@@ -688,6 +713,7 @@ final class TestTimestampAuthority implements AutoCloseable {
         private List<byte[]> middle = List.of();
         private byte @Nullable [] sidIssuer;
         private byte @Nullable [] sidKeyIdentifier;
+        private String contentType = TimeStampRequests.ID_CT_TST_INFO;
 
         private TokenBuilder(TestCertificates.Issued by, byte[] tstInfo) {
             this.by = Objects.requireNonNull(by, "by");
@@ -706,6 +732,18 @@ final class TestTimestampAuthority implements AutoCloseable {
                 throw new IllegalArgumentException("no digest of RFC 5754: " + jcaName);
             }
             this.hash = jcaName;
+            return this;
+        }
+
+        /**
+         * Overrides the type of the encapsulated content (RFC 5652, 5.2); the signed attribute {@code contentType}
+         * stays {@code id-ct-TSTInfo}.
+         *
+         * @param oid the dotted object identifier of the type
+         * @return this builder
+         */
+        TokenBuilder encapsulatedType(String oid) {
+            this.contentType = oid;
             return this;
         }
 
@@ -830,7 +868,7 @@ final class TestTimestampAuthority implements AutoCloseable {
             for (TestCertificates.Issued other : otherSigners) {
                 signerInfos.add(signerInfo(other, digestIdentifier));
             }
-            byte[] encapsulated = Der.sequence(Der.oid(TimeStampRequests.ID_CT_TST_INFO),
+            byte[] encapsulated = Der.sequence(Der.oid(contentType),
                     Der.explicit(0, Der.octetString(tstInfo)));
             List<byte[]> fields = new ArrayList<>(List.of(Der.integer(3), Der.setOf(digestIdentifier), encapsulated));
             fields.addAll(middle);

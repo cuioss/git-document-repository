@@ -105,8 +105,8 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
     /**
      * Builds the configured provider from the section {@code timestamp} of a configuration: {@code timestamp.url}
      * (required, {@code https} without user information), {@code timestamp.trust} (required, a list of paths to PEM
-     * files of X.509 certificates, read without following a symbolic link and at most 1 MiB each) and
-     * {@code timestamp.credentials} (optional, a bearer token).
+     * files of X.509 certificates of at most 1 MiB each; the file itself must not be a symbolic link) and
+     * {@code timestamp.credentials} (optional, a bearer token). Any other key of the section is refused.
      * <p>
      * Every provider built here sends on the one HTTPS client the JVM shares, that of a cui-http 3.2
      * {@code HttpHandler} (the JVM default trust, TLS 1.2 or 1.3, no redirect followed). That client is built by the
@@ -186,7 +186,10 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
      * @param commitTime the commit time of the subject, not used
      * @param previous   the previous proof, not used
      * @return {@link StoreOutcome#OK} with the DER encoding of the {@code TimeStampToken};
-     *         {@link StoreOutcome#UNAVAILABLE} when the authority cannot be reached, or with
+     *         {@link StoreOutcome#UNAVAILABLE} when the authority cannot be reached, with
+     *         {@value TimestampTransport#UNREACHABLE} and the class of the exception where one tells the reason
+     *         (a refused connection is a {@code ConnectException}, a failed TLS check an
+     *         {@code SSLHandshakeException}), or with
      *         {@value TimestampTransport#CLIENT_UNAVAILABLE} when the shared HTTPS client cannot be built (the JVM
      *         default TLS context is not available, or the builder of the HTTPS client refuses an argument), then
      *         without contacting the authority;
@@ -214,18 +217,13 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
         if (!reply.isOk() || replyBytes == null) {
             return refusal(repository, subject, reply);
         }
-        StoreResult<byte[]> token = TimeStampRequests.token(replyBytes);
-        byte[] tokenBytes = token.value();
-        if (!token.isOk() || tokenBytes == null) {
-            return refusal(repository, subject, token);
+        StoreResult<TimeStampRequests.Token> read = TimeStampRequests.token(replyBytes);
+        TimeStampRequests.Token token = read.value();
+        if (!read.isOk() || token == null) {
+            return refusal(repository, subject, read);
         }
-        TimeStampRequests.TstInfo info;
-        try {
-            info = TimeStampRequests.tstInfo(tokenBytes);
-        } catch (Der.DerException e) {
-            return refusal(repository, subject,
-                    StoreResult.of(StoreOutcome.REFUSED, TimeStampRequests.REPLY_UNREADABLE));
-        }
+        TimeStampRequests.TstInfo info = token.info();
+        byte[] tokenBytes = token.encoded();
         if (!request.nonceMatches(info)) {
             return refusal(repository, subject, StoreResult.of(StoreOutcome.REFUSED, NONCE_MISMATCH));
         }
@@ -241,7 +239,7 @@ public final class Rfc3161AnchorProvider implements AnchorProvider {
         return StoreResult.ok(tokenBytes);
     }
 
-    private static StoreResult<byte[]> refusal(String repository, ObjectId subject, StoreResult<byte[]> result) {
+    private static StoreResult<byte[]> refusal(String repository, ObjectId subject, StoreResult<?> result) {
         String detail = Objects.requireNonNull(result.detail());
         if (result.outcome() == StoreOutcome.UNAVAILABLE) {
             LOGGER.warn(GitTimestampLogMessages.WARN.AUTHORITY_UNAVAILABLE, repository, subject.name(), detail);

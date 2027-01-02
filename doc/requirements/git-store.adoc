@@ -326,6 +326,7 @@ With an active provider the store must:
   anchoring moves, must not make a checkpoint due;
 * record each checkpoint as the Git tag `refs/tags/checkpoints/<n>`, `n` from 1;
 * make no checkpoint whose list of references it could not read again, log that, and still anchor the versions;
+* make no checkpoint after the one of the highest number, 999999999, log that, and still anchor the versions;
 * not wait for the interval of a newest checkpoint that is dated after its own clock by more than the allowed skew,
   and log that;
 * end a due check whose due checkpoint was not made as a non-success that says so, after the pending versions were
@@ -353,6 +354,10 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-16[GDR-STORE-16].
 * A verification must check every stored proof and list every missing checkpoint number, every break of the
   checkpoint chain (<<GDR-STORE-16>>), and every reference a checkpoint lists whose object id is no longer reachable
   from it or, for a Git tag, no longer its target.
+* A checkpoint that lists a name that is no valid reference below `refs/` must be reported as unreadable. The name
+  must be neither looked up nor repeated.
+* A note that holds no octet must be no proof: the verification must reject it, and the store must add no proof
+  after it.
 * The verification must report every Git tag that has the name of a version and is none (<<GDR-STORE-6>>).
 * The verification must report every stored proof whose commit is neither a version commit nor a checkpoint, and
   every commit that was proven more than once, with the times of its proofs.
@@ -428,8 +433,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19].
   `MALFORMED`, detail `commit.required-trailers[<index>] is malformed`, zero-based.
 * The list may hold at most 32 distinct keys, ignoring case. More are `MALFORMED`, detail
   `commit.required-trailers has more than 32 distinct keys`: the rule, never a key.
-* `anchor.provider`, when present, must match `[a-z0-9-]+` (<<GDR-STORE-15>>). `signing.key-source` and
-  `directory.persons.provider` need only be non-blank.
+* `anchor.provider`, when present, must match `[a-z0-9-]+` and must not be `checkpoints` (<<GDR-STORE-15>>).
+  `signing.key-source` and `directory.persons.provider` need only be non-blank.
 * An unknown key in a section only `git-store` reads, or in an entry of `repositories`, must stop the start as
   `MALFORMED`, detail `<key> is unknown` with its dotted key, never a value. Keys of every other section must be
   ignored.

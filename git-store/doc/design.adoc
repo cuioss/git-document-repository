@@ -86,7 +86,8 @@ Each interface has `String id()`, the value configuration names the provider by.
    `SIGNATURE_INVALID`, `CHAIN_BROKEN`). `previous` is the previous proof as bytes, empty for the first.
 ** The id names the notes reference `refs/notes/anchors/<id>`. So `anchor.provider` takes the alias alphabet
    `[a-z0-9-]+` (<<GDR-STORE-1>>); another id is refused at start as `MALFORMED`, `anchor.provider is malformed`
-   (<<GDR-STORE-20>>).
+   (<<GDR-STORE-20>>). The id `checkpoints` is refused the same way. Its kept proofs would lie below
+   `refs/anchoring/checkpoints/`, where the repair of the kept checkpoints would delete them.
 ** A reference name cannot contain, among others, a space, `~`, `^`, `:`, `?`, `*`, `[`, `\`, two consecutive dots or
    ASCII control characters (link:https://git-scm.com/docs/git-check-ref-format[git-check-ref-format(1)]). An id of
    `[a-z0-9-]+` has none of them, nor a dot or slash, so the notes writer and the verifier share one valid name.
@@ -2322,8 +2323,8 @@ An anchor provider obtains and verifies proofs, bytes the store does not interpr
 `git-store` list of xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3], the same for every provider:
 
 * *Obtain:* the proof; unavailable (the provider cannot be reached); refused (it refuses or answers with an error).
-* *Verify:* the time the proof establishes; no proof (a subject without a stored proof); imprint mismatch; signature
-  invalid (also for an unreadable proof); chain broken.
+* *Verify:* the time the proof establishes; imprint mismatch; signature invalid (also for an unreadable proof); chain
+  broken.
 
 The provider id, of the form `[a-z0-9-]+`, names its notes reference `refs/notes/anchors/<id>`, a valid reference
 name by construction (<<GDR-STORE-20>>).
@@ -2402,6 +2403,10 @@ subjects in every case below, and tells the checkpoint afterwards (`CheckpointsT
   bound it makes no checkpoint, logs `GIT_STORE-118` with `the list of references is above 16777216 bytes` and goes
   on, so the due check is a success. A checkpoint with a larger list would end every later due check and every
   verification. The repository has then outgrown its checkpoints; the alias is rolled over (<<GDR-STORE-31>>).
+* *The highest checkpoint number is taken.* A checkpoint number has at most nine digits, and a reader takes no tag
+  above 999999999 for a checkpoint. The store reaches that number only after somebody pushed a tag of it or of one
+  shortly before it. A due check then makes no checkpoint and ends as `INCOMPLETE`,
+  `anchor: the highest checkpoint number 999999999 is taken`, also logged as `GIT_STORE-118` (`CheckpointsTest.noCheckpointAfterTheHighestNumber`).
 * *The commit is not kept, or its local tag is not written.* The checkpoint commit must be held by the local-only
   reference `refs/anchoring/checkpoints/<n>` before its tag is pushed, and the local tag is written before the push.
   When one of them cannot be written, or the commit cannot be signed or written, the due check ends as `INCOMPLETE`
@@ -2481,7 +2486,9 @@ checkpoint tags and the anchor notes are protected on the Git server as the requ
   checkpoint tag. A branch rewritten behind a checkpoint is `REFERENCE_UNREACHABLE`.
 * `CHECKPOINT_DUPLICATE`: two checkpoint tags point at one commit.
 * `CHECKPOINT_UNREADABLE`: the tag does not point at a commit with the message `Checkpoint <n>` whose tree holds only
-  the regular file `refs`, every line `<object id> SP <reference name>`.
+  the regular file `refs`, every line `<object id> SP <reference name>`. The name must be a valid reference name below
+  `refs/` (JGit 8.0.0 `Repository.isValidRefName`). A line with another name is neither looked up nor printed: the
+  finding names the checkpoint and the file `refs` (`AnchorVerificationTest.listedNameThatIsNoReference`).
 
 [#GDR-STORE-17]
 == GDR-STORE-17: Anchor Proofs as Notes
@@ -2493,7 +2500,8 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
 
 * *Pending subjects:* the version commits and checkpoints without a note of the provider in the remote's notes
   reference as of the last fetch. A subject with a local note the remote lacks needs only the push of that note.
-* *`previous`:* the store passes the provider its latest proof, the note on the newest anchored checkpoint or version.
+* *`previous`:* the store passes the provider the proof the newest notes commit added or, within a due check, the one
+  obtained just before.
 * *Verification:* `AnchorVerification.verifyAnchors(repository, provider)` walks the checkpoint chain and the
   versions; the main class `VerifyAnchors` runs it from CI without the application (<<anchoring-implementation>>). It
   verifies each stored proof as it reads it, holding only the current proof and its predecessor, never every proof at
@@ -2608,12 +2616,16 @@ selection compares its public key with the commit-signing key's, each read once 
 start as `MALFORMED` (`anchor.signed.key equals the commit-signing key`), whatever source or spelling names them. This
 comparison is authoritative; the configuration's string check (<<GDR-STORE-20>>) refuses only identical references.
 
-*Log record.* Every signed proof is logged as `GIT_STORE-7`, so the operator's log pipeline can keep a copy outside
-Git. The record marks the signing, not the publication: after a failed push, a kept proof is published later without
-a new signature unless the notes tip moved (<<anchoring-implementation>>). One subject may thus have several
+*Log record.* Every signed proof is logged as `GIT_STORE-7`, so the operator's log pipeline can keep the hash of
+every proof. The record marks the signing, not the publication: after a failed push, a kept proof is published later
+without a new signature unless the notes tip moved (<<anchoring-implementation>>). One subject may thus have several
 `GIT_STORE-7` records; the one that counts matches the published note's SHA-256, and its publication is `GIT_STORE-9`.
 
 `anchor.signed.max-clock-skew`, like every configured duration, is at most 100 years (<<GDR-STORE-20>>).
+
+*The statement names no repository.* A chain therefore also verifies in a fork or a restored copy of the repository.
+Use one anchor key per repository: the allowed signers of one repository then refuse the proofs of every other.
+`anchor.signed.key` is one value of a configuration, so this takes a configuration per repository.
 
 *No path restriction for anchor keys.* An anchor key signs statements, not commits, so a path scope would have nothing
 to apply to, and a key listed with one must not count as unrestricted (<<GDR-STORE-26>>). Every route refuses it:
@@ -2767,13 +2779,13 @@ The closed enum `AnchorVerification.Kind` is the authoritative list of finding k
 commit (<<GDR-STORE-17>>)
 |`PROVEN_AGAIN` |a commit with at least two verified proofs of several notes commits, with their times in
 `Finding.times()` (<<GDR-STORE-17>>)
-|`PROOF_REJECTED` |a proof the provider does not verify, with the outcome. Proofs are verified in chain order (the
+|`PROOF_REJECTED` |a proof the provider does not verify, with the outcome; also a note that is no base64 or holds no
+octet, with the outcome `SIGNATURE_INVALID`. Proofs are verified in chain order (the
 order in which the notes commits added them along their first parents), with the proof before as `previous`.
-|`SIGNATURE_INVALID` |also a note that is no base64
 |`REFERENCE_UNREACHABLE` |a branch or notes reference a checkpoint lists that no longer reaches the listed id (JGit
 8.0.0 `RevWalk.isMergedInto`) or no longer exists. Decided once per verification for a (reference, object id) pair
 that several checkpoints list unchanged.
-|`GIT_TAG_RETARGETED` |a listed Git tag, a version or a checkpoint tag, that no longer points at the listed id
+|`GIT_TAG_RETARGETED` |a listed Git tag, for example a version, that no longer points at the listed id
 |`NOT_A_VERSION` |a Git tag `refs/tags/<collection>/<id>/v<n>` that does not point at the version commit of that
 document and number on `main`. The subject is the id of the object it points at, the reference the tag.
 |checkpoint chain kinds |defined in <<GDR-STORE-16>>

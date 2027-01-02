@@ -1,6 +1,7 @@
 = Using `git-timestamp`
 :toc: macro
 :rfc: https://www.rfc-editor.org/rfc
+:openssl: https://docs.openssl.org/3.0/man1
 
 How an application anchors with the RFC 3161 provider `rfc3161`. Behaviour: xref:design.adoc[`git-timestamp`
 Design]; requirements: xref:../../doc/requirements/git-timestamp.adoc[`git-timestamp` Requirements]; the store's
@@ -51,10 +52,13 @@ The configuration keys form the section `timestamp` of the parsed configuration 
 |`timestamp.url` |yes |The absolute `https` URL of the timestamp authority, with a host, without user information
 |`timestamp.trust` |yes |A non-empty list of paths to PEM files, each ASCII text with one or more complete
 `CERTIFICATE` blocks (link:{rfc}/rfc7468#section-5.1[RFC 7468, 5.1]): the certificates tokens are verified against.
-Each is a regular file of at most 1 MiB, read without following a symbolic link
+Each is a regular file of at most 1 MiB. The file itself must not be a symbolic link, as a file of a mounted secret
+often is: name the file the link points at
 |`timestamp.credentials` |no |A bearer token for an authority that requires authentication, a `token68` of
 link:{rfc}/rfc6750#section-2.1[RFC 6750, 2.1], sent as `Authorization: Bearer <token>`
 |===
+
+Any other key of the section is refused as `MALFORMED`, so a misspelt key does not pass unseen.
 
 The store's own keys select the provider (`anchor.provider: rfc3161`) and schedule it (`anchor.versions`,
 `anchor.checkpoint-interval`, `anchor.retry-interval`; xref:../../git-store/doc/usage.adoc[Using `git-store`]).
@@ -108,6 +112,11 @@ Do not also hand `select` the instance `StoreProviders.load` finds through `Serv
 provider is never usable through configuration alone: it never reaches the network, `obtain` answers `REFUSED` and
 `verify` `SIGNATURE_INVALID` (see the detail table below), and `select` refuses two candidates with the selected id
 `rfc3161` as `MALFORMED` (`StoreProviders.unique`).
++
+On the class path `StoreProviders.load` does not find this provider at all. The artifact declares it in its
+`module-info.java` only. A provider on the class path needs a file in `META-INF/services`, which the artifact lacks
+(link:https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/ServiceLoader.html[Java SE 25,
+`ServiceLoader`]). The instance of `from` works on both paths.
 . Anchor and verify through the store:
 +
 [source,java]
@@ -127,12 +136,16 @@ the `git-testing` local remote. The same configured instance serves the verifica
 
 === Trust an authority
 
-Put the certificate of the authority's signer, or of a CA above it, into `timestamp.trust`. A signer certificate
+Put the certificate of the authority's signer, or of a CA above it, into `timestamp.trust`. When the authority changes
+its certificate, add the new one and never remove one a stored proof needs. Every verification checks the old tokens
+against the present `timestamp.trust`. A signer certificate
 verifies when it is in `timestamp.trust` and valid at the time the token states, or has a PKIX certification path at
 that time to a certificate of `timestamp.trust`, built only from the certificates the token carries
 (link:{rfc}/rfc5280#section-6[RFC 5280, 6]). The trust model is fixed
 (xref:design.adoc#GDR-TSA-2[`git-timestamp` Design, GDR-TSA-2]); its limits are under <<_known_gaps>>:
 
+* *Only a CA stands above others.* A certificate of `timestamp.trust` whose basic constraints do not assert `cA` vouches
+  only for the tokens it signs itself. That includes a root certificate of version 1, which has no extensions.
 * *No certificate retrieval.* No issuer is fetched from an Authority Information Access URI, whatever the JVM
   properties say.
 * *Fixed algorithms.* ECDSA or RSA PKCS #1 v1.5 with SHA-256, SHA-384 or SHA-512; RSASSA-PSS and every other algorithm
@@ -158,11 +171,14 @@ and imprint, and verifies by every rule above. On any other outcome the store ke
 |===
 |Outcome |When
 
-|`UNAVAILABLE` |The authority cannot be reached (`rfc3161: authority unreachable`), the deadline of 30 seconds passed,
-the thread was interrupted while waiting (`rfc3161: interrupted while waiting for the authority`), or the shared HTTPS
-client cannot be built, because the JVM default TLS context is not available or because the builder of the HTTPS
-client refuses an argument (`rfc3161: the HTTPS client cannot be built`), then without contacting the authority; logged
-as `GIT_TIMESTAMP-100`
+|`UNAVAILABLE` a|Logged as `GIT_TIMESTAMP-100`:
+
+* The authority cannot be reached: `rfc3161: authority unreachable: <class>`, with the class of the exception. It is
+  `ConnectException` for a refused connection and `SSLHandshakeException` for a failed TLS check.
+* The reply body was not complete within the deadline of 30 seconds: `rfc3161: authority unreachable`.
+* The thread was interrupted while waiting: `rfc3161: interrupted while waiting for the authority`.
+* The shared HTTPS client cannot be built: `rfc3161: the HTTPS client cannot be built`. The authority is not contacted.
+  The JVM default TLS context is not available, or the builder of the client refuses an argument.
 |`REFUSED` |An error status; another HTTP status than 200, a redirect included (never followed); another media type
 than `application/timestamp-reply`; a reply above 1 MiB or unreadable; a token with another nonce or imprint; a token
 that does not verify against `timestamp.trust`; a credentialed request under debug logging (below). Logged as
@@ -213,6 +229,31 @@ of the token
 
 Source of the details: constants of `TimeStampTokens` and `Rfc3161AnchorProvider`.
 
+=== Verify a proof with OpenSSL
+
+A stored proof can be checked without the application. The steps need a clone with the notes, such as one of
+`git clone --mirror`, and the self-signed CA certificate of the authority in `ca.pem`. `<commit id>` is the full
+lowercase id of the anchored commit:
+
+[source,bash]
+----
+git notes --ref=anchors/rfc3161 show <commit id> | base64 -d > proof.der
+openssl ts -reply -in proof.der -token_in -text
+printf %s <commit id> > subject.txt
+openssl ts -verify -data subject.txt -in proof.der -token_in -CAfile ca.pem
+----
+
+The second command prints the time, the policy, the accuracy and the serial number of the token. The last one prints
+`Verification: OK`, or fails with the reason, for example `message imprint mismatch` for another commit id.
+
+OpenSSL checks the certificates at the present time. For a token whose certificates have expired, add
+`-attime <seconds>` with the time of the token in seconds since 1970-01-01 UTC. `git-timestamp` itself always checks at
+the time of the token.
+
+Options: link:{openssl}/openssl-ts/[openssl-ts(1)],
+link:{openssl}/openssl-verification-options/[openssl-verification-options(1)] and
+link:https://git-scm.com/docs/git-notes[git-notes(1)]. The steps were run with OpenSSL 3.0.2.
+
 === Run against a test authority
 
 The tests use an in-process authority on the JDK `HttpsServer`, bound to the loopback address, with
@@ -249,9 +290,9 @@ them]):
 |`OK` |`from` built the provider; `obtain` returned a verified token; `verify` accepted a token
 |Pass the built provider to `StoreProviders.select` as a candidate. The store keeps and publishes the proof of
 `obtain`.
-|`MALFORMED` |`from`: a key of the section `timestamp` is missing or malformed
-|The detail names the key, never its value (`timestamp.trust[<n>] is malformed`). Correct the configuration or the
-file it names.
+|`MALFORMED` |`from`: a key of the section `timestamp` is missing, malformed or unknown
+|The detail names the key, never its value (`timestamp.trust[<n>] is malformed`, `timestamp.<key> is unknown`). Correct
+the configuration or the file it names.
 |`UNAVAILABLE` |`obtain`: see <<_read_what_an_obtain_answers>>
 |The store leaves the subject pending, ends the due check and logs `GIT_STORE-111`. That record and
 `Anchoring.reason()` name the outcome, followed by `anchor: the provider declares no such detail`: this provider declares none to the
@@ -293,11 +334,24 @@ xref:LogMessages.adoc[Log Messages for git-timestamp].
 * A file of `timestamp.trust`: at most 1 MiB.
 * A certification path: at most 16 certificates, at most 256 candidate paths examined.
 * One shared HTTPS client for every configured provider of the JVM, never closed.
+* A proof is about the object id of a commit, a SHA-1 hash
+  (link:https://git-scm.com/docs/hash-function-transition[Git, hash-function-transition]). It proves the content of the
+  commit only as far as nobody can make a second commit of the same id.
 
 == Known gaps
 
 * No revocation checking, by design: a revoked signer certificate still verifies. A verification reaches no network,
-  and the token holds no revocation status of the time of stamping.
+  and a revocation list carried in the token is not evaluated.
+* No check of the time. An authority with a wrong clock gives a proof with a wrong time, and the store never replaces a
+  proof. Compare the times of `Report.times()` with what you expect.
+* The accuracy and the policy of a token are neither evaluated nor reported. Both can be read from the stored token
+  (<<_verify_a_proof_with_openssl>>).
+* No renewal. The key of an authority has a finite lifetime, so RFC 3161 advises to timestamp a token again later
+  (link:{rfc}/rfc3161#section-4[RFC 3161, 4], item 3). The module adds no later timestamp to a stored token.
+* No main class verifies the proofs of `rfc3161` from CI. An application calls `AnchorVerification.verifyAnchors`, and a
+  single proof is checked with OpenSSL (<<_verify_a_proof_with_openssl>>).
+* The validity of a CA certificate of `timestamp.trust` is not checked: an expired one still ends a path. Take a
+  certificate out only when no stored proof needs it.
 * The algorithm constraints of the JVM do not reach the key of a signer of `timestamp.trust` that is issued by another
   certificate (a recorded limit, owner's decision of 2026-11-30).
 * The guard against debug logging reads `jdk.httpclient.HttpClient.log` and `javax.net.debug` only; other debug

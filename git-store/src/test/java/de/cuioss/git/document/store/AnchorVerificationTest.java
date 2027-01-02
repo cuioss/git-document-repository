@@ -15,6 +15,11 @@
  */
 package de.cuioss.git.document.store;
 
+import static de.cuioss.git.document.store.AnchorFixtures.commit;
+import static de.cuioss.git.document.store.AnchorFixtures.setRef;
+import static de.cuioss.git.document.store.AnchorFixtures.value;
+import static de.cuioss.git.document.store.AnchorFixtures.versionReference;
+import static de.cuioss.git.document.store.AnchorFixtures.word;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,11 +39,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -46,12 +49,12 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 
 import de.cuioss.git.document.core.GitOutcome;
 import de.cuioss.git.document.core.RemotePolicy;
+import de.cuioss.git.document.store.AnchorFixtures.MovableClock;
 import de.cuioss.git.document.store.AnchorVerification.Finding;
 import de.cuioss.git.document.store.AnchorVerification.Kind;
 import de.cuioss.git.document.store.AnchorVerification.ProvenTime;
@@ -129,44 +132,6 @@ class AnchorVerificationTest {
     private final MovableClock clock = new MovableClock(
             Instant.ofEpochSecond(Generators.integers(1_000_000_000, 2_000_000_000).next()));
 
-    private static String word() {
-        return Generators.strings("abcdefghijklmnopqrstuvwxyz", 12, 20).next();
-    }
-
-    private static <V> V value(StoreResult<V> result) {
-        assertTrue(result.isOk(), () -> "accepted: " + result.outcome() + " " + result.detail());
-        return Objects.requireNonNull(result.value(), "a success carries its value");
-    }
-
-    /** A clock that stands still until a test moves it. */
-    private static final class MovableClock extends Clock {
-
-        private volatile Instant now;
-
-        MovableClock(Instant start) {
-            now = start;
-        }
-
-        void advance(Duration duration) {
-            now = now.plus(duration);
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return now;
-        }
-    }
-
     private static StoreConfiguration configuration() {
         Map<String, Object> tree = new LinkedHashMap<>();
         tree.put("save", Map.of("max-attempts", 3));
@@ -212,36 +177,6 @@ class AnchorVerificationTest {
                 SignedAnchorProvider.verifier(anchorSigners())));
     }
 
-    /** Writes a commit holding one generated file at a time onto a reference, forcing the reference. */
-    private static ObjectId commit(Repository repository, String ref, Instant time, ObjectId... parents)
-            throws IOException {
-        try (ObjectInserter inserter = repository.newObjectInserter()) {
-            var tree = new TreeFormatter();
-            tree.append(word(), FileMode.REGULAR_FILE,
-                    inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8)));
-            var commit = new CommitBuilder();
-            var ident = new PersonIdent(word(), "", time, ZoneOffset.UTC);
-            commit.setTreeId(inserter.insert(tree));
-            commit.setParentIds(parents);
-            commit.setAuthor(ident);
-            commit.setCommitter(ident);
-            commit.setMessage(word());
-            var id = inserter.insert(commit);
-            inserter.flush();
-            setRef(repository, ref, id);
-            return id;
-        }
-    }
-
-    private static void setRef(Repository repository, String ref, ObjectId id) throws IOException {
-        RefUpdate update = repository.updateRef(ref);
-        update.setNewObjectId(id);
-        update.setForceUpdate(true);
-        var result = update.update();
-        assertTrue(result == RefUpdate.Result.NEW || result == RefUpdate.Result.FORCED
-                || result == RefUpdate.Result.FAST_FORWARD, () -> "the fixture reference is written: " + result);
-    }
-
     private static void delete(Repository repository, String ref) throws IOException {
         RefUpdate update = repository.updateRef(ref);
         update.setForceUpdate(true);
@@ -252,11 +187,6 @@ class AnchorVerificationTest {
         Ref found = repository.exactRef(ref);
         assertNotNull(found, () -> "the reference exists: " + ref);
         return found.getObjectId();
-    }
-
-    private static String versionReference() {
-        var collection = value(DocumentCollection.of("c" + word(), DocumentCollection.Kind.PER_DOCUMENT));
-        return StoreReferences.version(value(DocumentKey.of(collection, Ulid.next())), 1);
     }
 
     /** Anchors {@code count} checkpoints, moving {@code main} and the clock between them. */
@@ -1324,6 +1254,27 @@ class AnchorVerificationTest {
                             Checkpoints.REFS_FILE, null)), () -> "the malformed line: " + findings),
                     () -> assertFalse(findings.contains(chain(engine.get(2), 3, Kind.CHECKPOINT_CHAIN_BROKEN)),
                             "the engine's checkpoints still follow each other"));
+        }
+
+        @ParameterizedTest(name = "[{index}]")
+        @ValueSource(strings = {"refs/../outside", "refs/heads/a\u001b[2Jb", "refs/heads/a\rb", "refs/heads/a b",
+                "refs/tags/a..b", "HEAD", "config", "refs/heads/"})
+        @DisplayName("GDR-STORE-16: a listed name that is no reference name is unreadable, neither looked up nor printed")
+        void listedNameThatIsNoReference(String name, @Remote LocalRemote remote) throws Exception {
+            var repository = remote.repository();
+            var engine = threeCheckpoints(remote);
+            // a file outside refs/ that holds the listed id: a lookup of refs/../outside would find it and be content
+            Files.writeString(repository.getDirectory().toPath().resolve("outside"), engine.getFirst().name() + "\n");
+            var crafted = crafted(repository, 4, Checkpoints.MESSAGE + 4, Checkpoints.REFS_FILE,
+                    (engine.getFirst().name() + " " + name + "\n").getBytes(StandardCharsets.UTF_8), engine.get(2));
+
+            var findings = verify(remote).findings();
+
+            assertAll(
+                    () -> assertTrue(findings.contains(new Finding(Kind.CHECKPOINT_UNREADABLE, crafted.name(),
+                            Checkpoints.REFS_FILE, null)), () -> "the line is unreadable: " + findings),
+                    () -> assertFalse(findings.toString().contains(name), () -> "the name is not repeated: " + findings),
+                    () -> assertEquals(1, exitCode(remote), "the command exits 1"));
         }
     }
 

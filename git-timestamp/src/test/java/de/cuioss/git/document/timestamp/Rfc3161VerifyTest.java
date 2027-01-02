@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,6 +40,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.logging.LogRecord;
 import java.util.regex.Matcher;
@@ -50,6 +52,7 @@ import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.test.generator.Generators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
@@ -71,6 +74,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * reporting the time the token proves, an imprint mismatch, or an invalid signature, also for a token that cannot be
  * read. The tokens come from the in-process test authority, over TLS on the loopback address, without network access.
  */
+@EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.TRACE)
 @DisplayName("GDR-TSA-2: verifying a timestamp token")
 class Rfc3161VerifyTest {
@@ -340,6 +344,141 @@ class Rfc3161VerifyTest {
     }
 
     @Test
+    @DisplayName("GDR-TSA-2: a certificate of timestamp.trust that is no CA anchors no path (RFC 5280, 4.2.1.9)")
+    void shouldAnchorNoPathAtCertificateThatIsNoCa() throws Exception {
+        var subject = subject();
+        var pinned = TestCertificates.signer(ca, "pinned tsa", true);
+        var below = TestCertificates.signer(pinned, "tsa below pinned tsa", true);
+        byte[] ofPinned = TestTimestampAuthority.token(pinned, tstInfo(subject), true);
+        byte[] ofBelow = TestTimestampAuthority.token(below, tstInfo(subject), true);
+        var provider = provider(pinned.certificate());
+
+        var pinnedResult = provider.verify(subject, ofPinned, new byte[0]);
+        var belowResult = provider.verify(subject, ofBelow, new byte[0]);
+
+        assertAll(
+                () -> assertTrue(pinnedResult.isOk(), () -> "the pinned signer itself: " + pinnedResult.detail()),
+                () -> assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.UNTRUSTED, belowResult));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a path through a carried certificate that is no CA is untrusted (RFC 5280, 4.2.1.9)")
+    void shouldRejectPathThroughCertificateThatIsNoCa() throws Exception {
+        var subject = subject();
+        var noCa = TestCertificates.signer(ca, "issuer that is no ca", true);
+        var below = TestCertificates.signer(noCa, "tsa below no ca", true);
+        byte[] token = TestTimestampAuthority.token(below, tstInfo(subject),
+                List.of(TestTimestampAuthority.signingCertificateV2(below)),
+                List.of(TestTimestampAuthority.certificatesField(noCa, below)));
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.UNTRUSTED, result);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"16, true", "17, false"})
+    @DisplayName("GDR-TSA-2: a path holds at most 16 certificates, the signer counted and the trusted one not")
+    void shouldAcceptPathOfAtMost16Certificates(int certificates, boolean verified) throws Exception {
+        var subject = subject();
+        var carried = new ArrayList<TestCertificates.Issued>();
+        var issuing = ca;
+        for (int count = 1; count < certificates; count++) {
+            issuing = TestCertificates.intermediate(issuing, "long path " + count);
+            carried.add(issuing);
+        }
+        var below = TestCertificates.signer(issuing, "tsa below a long path", true);
+        carried.add(below);
+        byte[] token = TestTimestampAuthority.token(below, tstInfo(subject),
+                List.of(TestTimestampAuthority.signingCertificateV2(below)),
+                List.of(TestTimestampAuthority.certificatesField(carried.toArray(TestCertificates.Issued[]::new))));
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertEquals(verified, result.isOk(), () -> "verified: " + result.detail());
+        assertEquals(verified ? null : TimeStampTokens.UNTRUSTED, result.detail(), "detail");
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an encapsulated content of another type than id-ct-TSTInfo is an unreadable token")
+    void shouldRejectOtherEncapsulatedContentType() throws Exception {
+        var subject = subject();
+        byte[] token = TestTimestampAuthority.builder(signer, tstInfo(subject))
+                .middle(List.of(TestTimestampAuthority.certificatesField(signer))).encapsulatedType(ID_DATA).build();
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.UNREADABLE, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: an imprint that names another hash algorithm than SHA-256 is IMPRINT_MISMATCH")
+    void shouldReportImprintOfOtherHashAlgorithm() throws Exception {
+        var subject = subject();
+        byte[] info = Der.sequence(Der.integer(1), Der.oid(TestTimestampAuthority.POLICY),
+                TestTimestampAuthority.imprintOfSha512(TimeStampRequests.imprint(subject)), Der.integer(1),
+                Der.generalizedTime(Instant.now()));
+        byte[] token = TestTimestampAuthority.token(signer, info, true);
+
+        var result = provider().verify(subject, token, new byte[0]);
+
+        assertRejected(StoreOutcome.IMPRINT_MISMATCH, Rfc3161AnchorProvider.IMPRINT_MISMATCH, result);
+    }
+
+    private static byte[] openssl(String name) throws IOException {
+        try (InputStream in = Objects.requireNonNull(
+                     Rfc3161VerifyTest.class.getResourceAsStream("/openssl/" + name), name)) {
+            return in.readAllBytes();
+        }
+    }
+
+    private static Rfc3161AnchorProvider providerTrustingOpenssl(String ca) throws IOException {
+        Path trust = Files.write(directory.resolve(ca), openssl(ca));
+        var built = Rfc3161AnchorProvider.from(Map.of("timestamp",
+                Map.of("url", authority.url().toString(), "trust", List.of(trust.toString()))), client);
+        assertTrue(built.isOk(), () -> "the provider is built: " + built.detail());
+        return built.value();
+    }
+
+    /**
+     * Two tokens {@code openssl ts -reply} 3.0.2 made about the subject: one signed with ECDSA on P-256 and named by
+     * {@code signingCertificateV2}, one signed with RSA and SHA-512 and named by {@code signingCertificate}. They prove
+     * the reader against a writer that shares no code with it.
+     */
+    @ParameterizedTest
+    @CsvSource({"ec, 2027-01-02T10:28:05Z", "rsa, 2027-01-02T10:28:06Z"})
+    @DisplayName("GDR-TSA-2: a token made by OpenSSL verifies, and with one changed octet it does not")
+    void shouldVerifyTokenOfOpenssl(String key, Instant stated) throws Exception {
+        var subject = ObjectId.fromString("dff528fa7f919a6b1b462b49287c88f8a5dac084");
+        byte[] token = openssl(key + "-token.der");
+        var provider = providerTrustingOpenssl(key + "-ca.pem");
+        byte[] changedSignature = token.clone();
+        changedSignature[token.length - 1] ^= 0x01;
+        byte[] changedTime = token.clone();
+        changedTime[indexOf(token, Der.generalizedTime(stated)) + 2] ^= 0x01;
+
+        var verified = provider.verify(subject, token, new byte[0]);
+        var ofChangedSignature = provider.verify(subject, changedSignature, new byte[0]);
+        var ofChangedTime = provider.verify(subject, changedTime, new byte[0]);
+
+        assertAll(
+                () -> assertEquals(StoreResult.ok(stated), verified, "the token as OpenSSL wrote it"),
+                () -> assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.SIGNATURE_MISMATCH,
+                        ofChangedSignature),
+                () -> assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.ATTRIBUTES_MISMATCH,
+                        ofChangedTime));
+    }
+
+    private static int indexOf(byte[] octets, byte[] searched) {
+        for (int index = 0; index <= octets.length - searched.length; index++) {
+            if (Arrays.equals(octets, index, index + searched.length, searched, 0, searched.length)) {
+                return index;
+            }
+        }
+        throw new IllegalArgumentException("the octets are not contained");
+    }
+
+    @Test
     @DisplayName("GDR-TSA-2: a cyclic set of carried certificates ends the path search as untrusted")
     void shouldEndPathSearchOnCycle() throws Exception {
         var subject = subject();
@@ -403,6 +542,21 @@ class Rfc3161VerifyTest {
         var result = provider().verify(subject, token, new byte[0]);
 
         assertRejected(StoreOutcome.SIGNATURE_INVALID, TimeStampTokens.UNTRUSTED, result);
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-2: a trusted CA certificate expired at the token's time still ends a path (RFC 5280, 6.1)")
+    void shouldAcceptPathToExpiredTrustedCa() throws Exception {
+        var subject = subject();
+        Instant now = Instant.now();
+        var expired = TestCertificates.intermediate(ca, "expired trusted ca", now.minus(Duration.ofDays(10)),
+                now.minus(Duration.ofDays(5)));
+        var below = TestCertificates.signer(expired, "tsa below expired trusted ca", true);
+
+        var result = provider(expired.certificate()).verify(subject,
+                TestTimestampAuthority.token(below, tstInfo(subject), true), new byte[0]);
+
+        assertTrue(result.isOk(), () -> "verified: " + result.detail());
     }
 
     @Test

@@ -82,6 +82,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The anchor proofs as notes through {@link StoreWriter#anchor()} against a {@code git-testing} local remote
@@ -727,6 +728,47 @@ class AnchorNotesTest {
     }
 
     @Test
+    @DisplayName("GDR-STORE-17: a writer whose note push lost against a second writer chains on that writer's proofs")
+    void lostPushAgainstSecondWriterKeepsOneChain(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+        var version = FixtureRefs.versionCommit(repository, StoreReferences.version(document(), 1),
+                Instant.ofEpochSecond(200_000));
+        String providerId = "a" + word();
+        var now = start();
+
+        try (var slower = open(remote, providerId, now); var faster = open(remote, providerId, now)) {
+            AtomicReference<StoreWriter.@Nullable Anchoring> won = new AtomicReference<>();
+            slower.operations().beforePushTo(slower.notesRef(), _ -> won.set(faster.anchor()));
+
+            var lost = slower.anchor();
+            var checkpoint = checkpoint(repository, 1);
+            var wonTip = Objects.requireNonNull(tip(repository, slower.notesRef()), "the notes of the faster writer");
+            var settled = slower.anchor();
+            var next = FixtureRefs.versionCommit(repository, StoreReferences.version(document(), 1),
+                    Instant.ofEpochSecond(300_000));
+            var chained = slower.anchor();
+
+            var calls = slower.provider().calls();
+            var notesTip = Objects.requireNonNull(tip(repository, slower.notesRef()), "the notes reference");
+            assertAll(
+                    () -> assertEquals(List.of(version.name(), checkpoint.name()),
+                            Objects.requireNonNull(won.get(), "the faster writer ran").anchored(),
+                            "the faster writer anchored both subjects"),
+                    () -> assertEquals(List.of(), lost.anchored(), "the slower writer anchored none"),
+                    () -> assertEquals(List.of(version.name(), checkpoint.name()), lost.pending(), "both stay pending"),
+                    () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(), null), settled,
+                            "the next due check finds the notes of the faster writer"),
+                    () -> assertEquals(List.of(next.name()), chained.anchored(), "a later subject is anchored"),
+                    () -> assertEquals(next, calls.getLast().subject(), "with the last proof asked for"),
+                    () -> assertArrayEquals(ScriptedAnchorProvider.proofOf(checkpoint), calls.getLast().previous(),
+                            "on top of the last proof of the faster writer"),
+                    () -> assertEquals(List.of(wonTip), List.of(parse(repository, notesTip).getParents()),
+                            "one notes history"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-STORE-17: a kept proof whose tip moved is dropped and a new proof is obtained on the new tip")
     void keptProofOfMovedTipRerequested(@Remote LocalRemote remote) throws Exception {
         var repository = remote.repository();
@@ -831,6 +873,34 @@ class AnchorNotesTest {
                     () -> assertEquals(1, fixture.provider().calls().size(), "no proof is requested on the tip"),
                     () -> assertEquals(foreignTip, tip(repository, fixture.notesRef()), "the notes tip is unchanged"));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-STORE-17: an empty note as the newest one ends the due check incomplete and starts no second chain")
+    void emptyNewestNoteEndsDueCheck(@Remote LocalRemote remote) throws Exception {
+        var repository = remote.repository();
+        var main = commit(repository, StoreReferences.MAIN, Instant.ofEpochSecond(100_000));
+
+        try (var fixture = open(remote)) {
+            fixture.anchor();
+            var emptyTip = notesCommit(repository, fixture.notesRef(), Map.of(main, new byte[0]));
+            FixtureRefs.versionCommit(repository, StoreReferences.version(document(), 1), Instant.ofEpochSecond(200_000));
+
+            var anchoring = fixture.writer().anchor();
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.INCOMPLETE, fixture.notesRef()
+                            + ": no proof predecessor is identified on the notes tip"), anchoring, "the due check ends"),
+                    () -> assertEquals(1, fixture.provider().calls().size(), "no proof is requested without a previous"),
+                    () -> assertEquals(emptyTip, tip(repository, fixture.notesRef()), "the notes tip is unchanged"));
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}]")
+    @ValueSource(strings = {"", "\n", " \t "})
+    @DisplayName("GDR-STORE-17: a note without any proof holds none")
+    void emptyNoteHoldsNoProof(String note) {
+        assertNull(AnchorNotes.decode(note.getBytes(StandardCharsets.US_ASCII)), "no proof");
     }
 
     @Test

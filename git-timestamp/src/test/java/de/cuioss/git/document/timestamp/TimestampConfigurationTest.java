@@ -33,10 +33,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.LogRecord;
+import java.util.stream.Stream;
 
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.test.generator.Generators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -45,6 +47,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -54,11 +58,13 @@ import org.junit.jupiter.params.provider.ValueSource;
  * refusal is {@code MALFORMED} naming the key, never the value, and the token appears in no detail, log message or
  * {@code toString} (GDR-NFR-3).
  */
+@EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.TRACE)
 @DisplayName("GDR-TSA-1: configuration of the timestamp section")
 class TimestampConfigurationTest {
 
     private static final String URL = "https://tsa.example.org/tsa";
+    private static final String UNNAMED_KEY = "timestamp: a key is unknown";
 
     private static String caPem;
     private static String twoCertificatesPem;
@@ -158,6 +164,40 @@ class TimestampConfigurationTest {
                         TimestampConfiguration.KEY_URL),
                 () -> assertMalformed(TimestampConfiguration.from(configuration(withoutTrust)),
                         TimestampConfiguration.KEY_TRUST));
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-1: a misspelt required key is named as unknown, not as missing")
+    void shouldNameMisspeltRequiredKey() {
+        var result = TimestampConfiguration.from(configuration(Map.of("urls", URL)));
+
+        assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "timestamp.urls is unknown"), result, "refusal");
+    }
+
+    static Stream<Arguments> unknownKeys() {
+        return Stream.of(
+                Arguments.of("credential", "timestamp.credential is unknown"),
+                Arguments.of("timestamp.url", "timestamp.timestamp.url is unknown"),
+                Arguments.of("k".repeat(64), "timestamp." + "k".repeat(64) + " is unknown"),
+                Arguments.of("k".repeat(65), UNNAMED_KEY),
+                Arguments.of("credentials\n", UNNAMED_KEY),
+                Arguments.of("", UNNAMED_KEY),
+                Arguments.of(7, UNNAMED_KEY));
+    }
+
+    @ParameterizedTest(name = "[{index}]")
+    @MethodSource("unknownKeys")
+    @DisplayName("GDR-TSA-1: an unknown key of the section is MALFORMED, named only in the form of a key, never with its value")
+    void shouldRefuseUnknownKey(Object key, String detail) throws Exception {
+        String value = Generators.letterStrings(16, 32).next();
+        Map<Object, Object> section = new HashMap<>(section(URL, List.of(file("ca.pem", caPem).toString())));
+        section.put(key, value);
+
+        var result = TimestampConfiguration.from(Map.of("timestamp", section));
+
+        assertAll(
+                () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED, detail), result, "refusal"),
+                () -> assertFalse(String.valueOf(result.detail()).contains(value), "no value"));
     }
 
     @ParameterizedTest

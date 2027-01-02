@@ -136,6 +136,12 @@ final class AnchorEngine {
     /** The detail, before the outcome, of a due checkpoint that could not be written. */
     static final String CHECKPOINT_NOT_WRITTEN = "anchor: a due checkpoint was not written: ";
 
+    /**
+     * The detail of a due checkpoint no number is left for: a reader takes no tag above this number for a checkpoint.
+     */
+    static final String CHECKPOINTS_FULL = "anchor: the highest checkpoint number " + StoreReferences.MAX_VERSION_NUMBER
+            + " is taken";
+
     /** Between the detail of a checkpoint that was not made and the reason a subject of that due check got no proof. */
     static final String SUBJECT_PENDING = "; a subject stays pending: ";
 
@@ -234,7 +240,7 @@ final class AnchorEngine {
      * @param closed the closed flag of the clone
      * @return {@link StoreOutcome#OK} with the subjects anchored, those left pending and the reason the first of them
      *         got no proof, both lists empty without a provider; {@link StoreOutcome#INCOMPLETE} with
-     *         {@value #CHECKPOINT_UNTAGGED}, {@code anchor: <checkpoint tag>: not kept} or
+     *         {@value #CHECKPOINT_UNTAGGED}, {@value #CHECKPOINTS_FULL}, {@code anchor: <checkpoint tag>: not kept} or
      *         {@code anchor: a due checkpoint was not written: <outcome>} for a due checkpoint that was not made, after
      *         the proofs of the pending subjects were asked for, followed by {@value #SUBJECT_PENDING} and the reason
      *         when one of them got none;
@@ -499,6 +505,10 @@ final class AnchorEngine {
         byte[] listed = Checkpoints.refsFile(clone.repository());
         if (!checkpoints.due(latest, listed, committing.clock().instant(), configuration.checkpointInterval())) {
             return new Checkpointed(Checkpoints.Standing.CURRENT, null);
+        }
+        if (latest.number() >= StoreReferences.MAX_VERSION_NUMBER) {
+            LOGGER.warn(GitStoreLogMessages.WARN.CHECKPOINT_NOT_MADE, clone.alias(), CHECKPOINTS_FULL);
+            return new Checkpointed(Checkpoints.Standing.CURRENT, CHECKPOINTS_FULL);
         }
         if (listed.length > ExplicitSave.BLOB_LIMIT) {
             // the list is measured before it is written: every later due check and the verification read it bounded

@@ -34,7 +34,7 @@ import org.jspecify.annotations.Nullable;
  * {@code verifyHostname(true)}, with {@code connectionTimeoutSeconds(}{@value #CONNECT_TIMEOUT_SECONDS}{@code )} and
  * with the JVM default context {@link SSLContext#getDefault()} as {@code sslContext}: it holds the JVM default trust and
  * the client key material the JVM is configured with ({@code javax.net.ssl.keyStore}), so an authority that requires a
- * client certificate stays reachable, as it was over the JDK default {@link HttpClient}. A context left to cui-http 3.2
+ * client certificate is reachable. A context left to cui-http 3.2
  * would hold no key material: its {@code SecureSSLContextProvider} initialises its own context with no key managers.
  * cui-http 3.2 hands a context the caller supplies to the client unchanged ({@code SecureSSLContextProvider
  * .getOrCreateSecureSSLContext} returns it, {@code HttpClient.Builder.sslContext} receives it; checked with

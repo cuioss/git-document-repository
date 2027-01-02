@@ -15,6 +15,10 @@
  */
 package de.cuioss.git.document.store;
 
+import static de.cuioss.git.document.store.AnchorFixtures.commit;
+import static de.cuioss.git.document.store.AnchorFixtures.pseudonym;
+import static de.cuioss.git.document.store.AnchorFixtures.value;
+import static de.cuioss.git.document.store.AnchorFixtures.word;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -26,12 +30,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.RemotePolicy;
+import de.cuioss.git.document.store.AnchorFixtures.MovableClock;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
@@ -55,15 +57,7 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.LogAsserts;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
-import org.eclipse.jgit.lib.CommitBuilder;
-import org.eclipse.jgit.lib.Constants;
-import org.eclipse.jgit.lib.FileMode;
-import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectInserter;
-import org.eclipse.jgit.lib.PersonIdent;
-import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -115,19 +109,6 @@ class ScheduleFailureTest {
         assertTrue(executor.awaitTermination(WAIT.toSeconds(), TimeUnit.SECONDS), "the executor ends");
     }
 
-    private static String word() {
-        return Generators.strings("abcdefghijklmnopqrstuvwxyz", 12, 20).next();
-    }
-
-    private static String pseudonym() {
-        return Generators.strings("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 16, 24).next();
-    }
-
-    private static <V> V value(StoreResult<V> result) {
-        assertTrue(result.isOk(), () -> "accepted: " + result.detail());
-        return Objects.requireNonNull(result.value(), "a success carries its value");
-    }
-
     /**
      * A single-thread executor that keeps the future of the periodic schedule and of every one-shot task, such as a
      * due check handed over after a save.
@@ -175,35 +156,6 @@ class ScheduleFailureTest {
         }
     }
 
-    /** A clock that stands still until a test moves it. */
-    private static final class MovableClock extends Clock {
-
-        private volatile Instant now;
-
-        MovableClock(Instant start) {
-            now = start;
-        }
-
-        void advance(Duration duration) {
-            now = now.plus(duration);
-        }
-
-        @Override
-        public ZoneId getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return now;
-        }
-    }
-
     /** The writer under test with its alias and clock. */
     private record Fixture(StoreWriter writer, String alias, MovableClock clock) implements AutoCloseable {
 
@@ -236,31 +188,6 @@ class ScheduleFailureTest {
         var writer = value(StoreWriter.open(storeRepository, temp.resolve(word() + ".git"), user, configuration,
                 List.of(), providers, new ScriptedRepositoryOperations(), clock));
         return new Fixture(writer, alias, clock);
-    }
-
-    /** Writes a commit holding one generated file onto a reference of a repository, forcing the reference. */
-    private static ObjectId commit(Repository repository, String ref, ObjectId... parents) throws IOException {
-        try (ObjectInserter inserter = repository.newObjectInserter()) {
-            var tree = new TreeFormatter();
-            tree.append(word(), FileMode.REGULAR_FILE,
-                    inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8)));
-            var commit = new CommitBuilder();
-            var ident = new PersonIdent(pseudonym(), "");
-            commit.setTreeId(inserter.insert(tree));
-            commit.setParentIds(parents);
-            commit.setAuthor(ident);
-            commit.setCommitter(ident);
-            commit.setMessage(word());
-            var id = inserter.insert(commit);
-            inserter.flush();
-            RefUpdate update = repository.updateRef(ref);
-            update.setNewObjectId(id);
-            update.setForceUpdate(true);
-            var result = update.update();
-            assertTrue(result == RefUpdate.Result.NEW || result == RefUpdate.Result.FORCED
-                    || result == RefUpdate.Result.FAST_FORWARD, () -> "the fixture reference is written: " + result);
-            return id;
-        }
     }
 
     /** A per-document repository whose working branch forked from {@code main}, ready to save. */

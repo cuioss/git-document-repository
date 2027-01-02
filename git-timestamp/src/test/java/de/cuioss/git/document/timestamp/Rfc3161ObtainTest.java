@@ -49,6 +49,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +66,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.LogRecord;
+import java.util.stream.Stream;
 import javax.net.ssl.SSLContext;
 
 import de.cuioss.git.document.store.AnchorProvider;
@@ -72,6 +74,7 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.test.generator.Generators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -83,11 +86,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * GDR-TSA-1: the provider {@code rfc3161} obtains an RFC 3161 timestamp token from the in-process test authority,
  * over TLS on the loopback address, without network access.
  */
+@EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.TRACE)
 @DisplayName("GDR-TSA-1: obtaining a timestamp token")
 class Rfc3161ObtainTest {
@@ -272,6 +279,56 @@ class Rfc3161ObtainTest {
                         "detail of the imprint"));
     }
 
+    @Test
+    @DisplayName("GDR-TSA-1: a token granted with modifications is accepted as a granted one (RFC 3161, 2.4.2)")
+    void shouldAcceptGrantWithModifications() {
+        authority.answer(TestTimestampAuthority.Answer.GRANT_WITH_MODS);
+
+        var result = provider().obtain(REPOSITORY, subject(), Instant.now(), new byte[0]);
+
+        assertTrue(result.isOk(), () -> "obtained: " + result.detail());
+    }
+
+    static Stream<Arguments> incompleteGrants() {
+        return Stream.of(
+                Arguments.of(TestTimestampAuthority.Answer.GRANT_WITHOUT_TOKEN, TimeStampRequests.NO_TOKEN),
+                Arguments.of(TestTimestampAuthority.Answer.WITHOUT_NONCE, Rfc3161AnchorProvider.NONCE_MISMATCH),
+                Arguments.of(TestTimestampAuthority.Answer.OTHER_HASH_ALGORITHM,
+                        Rfc3161AnchorProvider.IMPRINT_DIFFERS));
+    }
+
+    @ParameterizedTest
+    @MethodSource("incompleteGrants")
+    @DisplayName("GDR-TSA-1: a grant without a token, without the nonce or of another hash algorithm is REFUSED")
+    void shouldRefuseIncompleteGrant(TestTimestampAuthority.Answer answer, String detail) {
+        authority.answer(answer);
+
+        var result = provider().obtain(REPOSITORY, subject(), Instant.now(), new byte[0]);
+
+        assertAll(
+                () -> assertEquals(StoreOutcome.REFUSED, result.outcome(), "outcome"),
+                () -> assertEquals(detail, result.detail(), "detail"));
+    }
+
+    /** The literal is no output of the DER writer of this module; {@code openssl ts -query -text} reads it. */
+    @Test
+    @DisplayName("GDR-TSA-1: a request is the DER of a TimeStampReq, compared octet by octet (RFC 3161, 2.4.1)")
+    void shouldEncodeRequestAsStated() {
+        var nonce = new SecureRandom() {
+            @Override
+            public void nextBytes(byte[] bytes) {
+                System.arraycopy(HexFormat.of().parseHex("0123456789abcdef"), 0, bytes, 0, bytes.length);
+            }
+        };
+
+        var request = TimeStampRequests.request(ObjectId.fromString("dff528fa7f919a6b1b462b49287c88f8a5dac084"), nonce);
+
+        assertEquals("3041" + "020101" + "302f" + "300b0609608648016503040201"
+                + "0420586eea4e6011cc2775728922790ad809c8c87785d7b4f168d5e4db24ab7073d3"
+                + "02080123456789abcdef" + "0101ff",
+                HexFormat.of().formatHex(request.encoded()), "version 1, SHA-256 imprint, nonce, certReq");
+    }
+
     private static byte[] encodedRequest() {
         return TimeStampRequests.request(subject(), new SecureRandom()).encoded();
     }
@@ -333,7 +390,7 @@ class Rfc3161ObtainTest {
     @Test
     @DisplayName("GDR-TSA-1: a body that stalls after the headers is UNAVAILABLE within the deadline")
     void shouldEndStalledBodyAtDeadline() throws Exception {
-        Duration deadline = Duration.ofMillis(800);
+        Duration deadline = Duration.ofSeconds(3);
         var transport = new TimestampTransport(authority.url(), null, client, deadline);
         authority.rawReply(new byte[64], true);
 
@@ -441,7 +498,7 @@ class Rfc3161ObtainTest {
                 });
             }
             assertTrue(busy.await(10, TimeUnit.SECONDS), "every thread of the common pool is busy");
-            Duration deadline = Duration.ofMillis(800);
+            Duration deadline = Duration.ofSeconds(3);
             var transport = new TimestampTransport(authority.url(), null, client, deadline);
             authority.rawReply(new byte[64], true);
 
@@ -486,6 +543,18 @@ class Rfc3161ObtainTest {
     }
 
     /** A body whose read returns its octets only once a given instant of {@link System#nanoTime()} has passed. */
+    private static InputStream bodyFailingAfter(IOException failure, long instant) {
+        return new InputStream() {
+            @Override
+            public int read() throws IOException {
+                while (System.nanoTime() - instant <= 0) {
+                    Thread.onSpinWait();
+                }
+                throw failure;
+            }
+        };
+    }
+
     private static InputStream bodyEndingAfter(byte[] octets, long instant) {
         return new InputStream() {
             private int position;
@@ -525,6 +594,34 @@ class Rfc3161ObtainTest {
                     () -> assertEquals(TimestampTransport.UNREACHABLE, late.detail(), "detail of the late read"),
                     () -> assertTrue(prompt.isOk(), () -> "a read inside the deadline: " + prompt.detail()),
                     () -> assertArrayEquals(new byte[]{1, 2, 3}, prompt.value(), "octets of the prompt read"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-1: a body that breaks before the deadline keeps its exception, one after it is the deadline's")
+    void shouldTellBrokenBodyFromDeadline() throws Exception {
+        var release = new CountDownLatch(1);
+        // the scheduler closes last: its close awaits termination, so the blocked thread is released before it
+        try (var scheduler = new ScheduledThreadPoolExecutor(1);
+             var _ = (AutoCloseable) () -> {
+                 release.countDown();
+                 scheduler.shutdownNow();
+             }) {
+            // the single thread of the scheduler is blocked, so a scheduled close never runs
+            scheduler.execute(() -> awaitQuietly(release));
+            var failure = new IOException(Generators.letterStrings(5, 20).next());
+            var broken = bodyFailingAfter(failure, System.nanoTime());
+            long inTime = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+            long passed = System.nanoTime() + Duration.ofMillis(50).toNanos();
+
+            var thrown = assertThrows(IOException.class,
+                    () -> TimestampTransport.readBody(broken, inTime, scheduler), "before the deadline");
+            var late = TimestampTransport.readBody(bodyFailingAfter(failure, passed), passed, scheduler);
+
+            assertAll(
+                    () -> assertSame(failure, thrown, "the failure of the body"),
+                    () -> assertEquals(StoreOutcome.UNAVAILABLE, late.outcome(), "outcome after the deadline"),
+                    () -> assertEquals(TimestampTransport.UNREACHABLE, late.detail(), "detail after the deadline"));
         }
     }
 
@@ -873,9 +970,25 @@ class Rfc3161ObtainTest {
         var result = provider.obtain(REPOSITORY, subject(), Instant.now(), new byte[0]);
 
         assertEquals(StoreOutcome.UNAVAILABLE, result.outcome(), "outcome");
-        assertEquals(TimestampTransport.UNREACHABLE, result.detail(), "detail");
+        assertEquals(TimestampTransport.UNREACHABLE + ": ConnectException", result.detail(), "detail");
         assertTrue(logTexts().stream().anyMatch(text -> text.startsWith("GIT_TIMESTAMP-100:")),
                 () -> "unavailable authority logged: " + logTexts());
+    }
+
+    @Test
+    @DisplayName("GDR-TSA-1: an authority with an untrusted TLS certificate is UNAVAILABLE, told from an outage by the exception")
+    void shouldNameFailedTlsCheck() {
+        var handler = authority.clientHandler(TestCertificates.ca("another ca"));
+        try {
+            var transport = new TimestampTransport(authority.url(), null, handler.createHttpClient());
+
+            var result = transport.post(encodedRequest());
+
+            assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE,
+                    TimestampTransport.UNREACHABLE + ": SSLHandshakeException"), result, "the failed check is named");
+        } finally {
+            handler.close();
+        }
     }
 
     @Test

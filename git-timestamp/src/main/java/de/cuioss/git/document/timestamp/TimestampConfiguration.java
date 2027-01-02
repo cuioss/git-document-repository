@@ -43,6 +43,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import de.cuioss.git.document.store.StoreOutcome;
@@ -55,12 +56,16 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  * <li>{@value #KEY_URL} is required: an absolute {@code https} URL with a host and without user information.</li>
  * <li>{@value #KEY_TRUST} is required: a non-empty list of paths to PEM files, each an ASCII text holding one or more
- * complete {@code CERTIFICATE} blocks of one X.509 certificate each (RFC 7468, 5.1). A file is read without following
- * a symbolic link, and at most {@value #MAX_TRUST_FILE_BYTES} octets and one more are read from it.</li>
+ * complete {@code CERTIFICATE} blocks of one X.509 certificate each (RFC 7468, 5.1). The file itself must
+ * not be a symbolic link; a link among its parent directories is followed. At most {@value #MAX_TRUST_FILE_BYTES}
+ * octets and one more are read from it.</li>
  * <li>{@value #KEY_CREDENTIALS} is optional: a single bearer token, sent as {@code Authorization: Bearer <token>}. It
  * must be a {@code token68} of <a href="https://www.rfc-editor.org/rfc/rfc6750#section-2.1">RFC 6750, 2.1</a>, so it
  * can never break the header.</li>
  * </ul>
+ * Any other key of the section is refused, named only when it has the form of a key. The keys are checked before their
+ * values, so a misspelt required key is named and not reported as missing.
+ * <p>
  * Every refusal is {@link StoreOutcome#MALFORMED} with a detail naming the key, never its value, the content of a
  * certificate file or the token (GDR-NFR-3). The token is held in memory only and never rendered by
  * {@link #toString()}.
@@ -99,6 +104,14 @@ final class TimestampConfiguration {
 
     private static final String IS_MISSING = " is missing";
     private static final String IS_MALFORMED = " is malformed";
+    private static final String IS_UNKNOWN = " is unknown";
+    private static final String UNNAMED_KEY = ": a key";
+
+    /** The keys of the section. */
+    private static final Set<String> KNOWN = Set.of(leaf(KEY_URL), leaf(KEY_TRUST), leaf(KEY_CREDENTIALS));
+
+    /** The form of an unknown key a detail repeats; any other may hold a value or a control character. */
+    private static final Pattern NAMED = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
 
     private final URI url;
     private final List<X509Certificate> trust;
@@ -115,7 +128,7 @@ final class TimestampConfiguration {
      *
      * @param configuration the root of the configuration, nested maps keyed by segment
      * @return {@link StoreOutcome#OK} with the section, or {@link StoreOutcome#MALFORMED} naming the key that is
-     *         missing or malformed
+     *         missing, malformed or unknown
      * @throws NullPointerException if {@code configuration} is {@code null}
      */
     static StoreResult<TimestampConfiguration> from(Map<String, ?> configuration) {
@@ -125,6 +138,15 @@ final class TimestampConfiguration {
         }
         if (!(configuration.get(SECTION) instanceof Map<?, ?> section)) {
             return StoreResult.of(StoreOutcome.MALFORMED, SECTION + IS_MALFORMED);
+        }
+        for (Object key : section.keySet()) {
+            if (!(key instanceof String text)) {
+                return StoreResult.of(StoreOutcome.MALFORMED, SECTION + UNNAMED_KEY + IS_UNKNOWN);
+            }
+            if (!KNOWN.contains(text)) {
+                return StoreResult.of(StoreOutcome.MALFORMED,
+                        SECTION + (NAMED.matcher(text).matches() ? "." + text : UNNAMED_KEY) + IS_UNKNOWN);
+            }
         }
         var url = url(section);
         if (!url.isOk()) {
@@ -174,14 +196,7 @@ final class TimestampConfiguration {
         if (!(section.get(key) instanceof List<?> paths) || paths.isEmpty()) {
             return malformed(KEY_TRUST);
         }
-        CertificateFactory factory;
-        try {
-            factory = CertificateFactory.getInstance("X.509");
-        } catch (CertificateException e) {
-            // every Java SE implementation must support the X.509 certificate type (CertificateFactory, "Java Security
-            // Standard Algorithm Names"), so this is a broken platform, not an outcome
-            throw new IllegalStateException("X.509 certificates are not available", e);
-        }
+        CertificateFactory factory = TimeStampTokens.x509Factory();
         List<X509Certificate> certificates = new ArrayList<>();
         for (int index = 0; index < paths.size(); index++) {
             var read = certificates(paths.get(index), factory);

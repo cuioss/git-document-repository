@@ -43,6 +43,7 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.test.generator.Generators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -62,6 +63,7 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code timestamp.trust} never appears in a refusal of the configuration. Every log record is captured down to trace.
  * The secrets are generated, long enough to appear nowhere by chance.
  */
+@EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.TRACE)
 @DisplayName("GDR-NFR-3: no secret of git-timestamp leaks")
 class TimestampSecretsTest {

@@ -397,8 +397,10 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
             return retype(provider);
         }
         String providerId = provider.value();
-        if (providerId != null && !RepositoryRegistry.ALIAS.matcher(providerId).matches()) {
-            // the id becomes part of the notes reference refs/notes/anchors/<id>, so it uses the alias alphabet
+        if (providerId != null && (!RepositoryRegistry.ALIAS.matcher(providerId).matches()
+                || StoreReferences.retainedCheckpoints().equals(StoreReferences.ANCHORING + providerId + "/"))) {
+            // the id becomes part of the notes reference refs/notes/anchors/<id>, so it uses the alias alphabet; the id
+            // checkpoints would keep its proofs below the kept checkpoints, whose repair deletes them
             return tree.malformed(ANCHOR_PROVIDER);
         }
         var versions = tree.bool(ANCHOR_VERSIONS);
@@ -643,7 +645,8 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
      * The section {@code anchor}.
      *
      * @param provider           the id of the active anchor provider ({@code anchor.provider}), of the form
-     *                           {@code [a-z0-9-]+} when read by {@link StoreConfiguration#from(Map, RemotePolicy)};
+     *                           {@code [a-z0-9-]+} and not {@code checkpoints} when read by
+     *                           {@link StoreConfiguration#from(Map, RemotePolicy)};
      *                           {@code null} when none is active, so nothing is anchored
      * @param versions           whether the commit of every version is anchored ({@code anchor.versions}),
      *                           default {@code true}

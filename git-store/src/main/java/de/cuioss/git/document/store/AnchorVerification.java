@@ -45,6 +45,7 @@ import org.eclipse.jgit.errors.CorruptObjectException;
 import org.eclipse.jgit.errors.IncorrectObjectTypeException;
 import org.eclipse.jgit.errors.LargeObjectException;
 import org.eclipse.jgit.errors.MissingObjectException;
+import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
@@ -69,7 +70,7 @@ import org.jspecify.annotations.Nullable;
  * {@code refs/notes/anchors/<provider>} ({@link Kind#NO_PROOF});</li>
  * <li>every stored proof the provider does not verify with {@link StoreOutcome#OK} ({@link Kind#PROOF_REJECTED}): the
  * proofs are verified in chain order, the order in which the notes commits of the notes reference added them along its
- * first parents, each with the proof before it as {@code previous}; a note that is no base64 is rejected as
+ * first parents, each with the proof before it as {@code previous}; a note that is no base64 or empty is rejected as
  * {@link StoreOutcome#SIGNATURE_INVALID}. Each proof is read when it is verified, so the verification holds only the
  * current proof and the one before it, never every proof of the notes reference;</li>
  * <li>every stored proof whose commit is no subject, neither the commit of a version nor that of a checkpoint
@@ -397,12 +398,13 @@ public final class AnchorVerification {
         }
 
         /**
-         * Records the answer of the provider for one proof. A note that is no base64 has no answer and is rejected as
-         * {@link StoreOutcome#SIGNATURE_INVALID}, and so is an answer whose outcome is no {@link StoreOutcome} and a
+         * Records the answer of the provider for one proof. A note that is no base64 or empty has no answer and is
+         * rejected as {@link StoreOutcome#SIGNATURE_INVALID}, and so is an answer whose outcome is no {@link StoreOutcome} and a
          * success that states no time.
          *
          * @param subject  the commit the proof is about
-         * @param answered the answer of {@link AnchorProvider#verify}; {@code null} for a note that is no base64
+         * @param answered the answer of {@link AnchorProvider#verify}; {@code null} for a note that is no base64 or
+         *                 empty
          */
         void add(ObjectId subject, @Nullable StoreResult<Instant> answered) {
             @Nullable Instant time = answered == null ? null : answered.value();
@@ -733,7 +735,8 @@ public final class AnchorVerification {
      * now is {@link Kind#GIT_TAG_RETARGETED}, a listed branch or note that is gone or no longer reaches the listed id is
      * {@link Kind#REFERENCE_UNREACHABLE}.
      *
-     * @return whether the line is of the form {@code <object id> SP <reference name>}
+     * @return whether the line is of the form {@code <object id> SP <reference name>}, the name a valid one below
+     *         {@code refs/}
      */
     private static boolean listedReference(Repository repository, RevWalk walk, RevCommit checkpoint, String line,
             Map<String, Boolean> reached, List<Finding> findings) throws IOException {
@@ -743,6 +746,10 @@ public final class AnchorVerification {
         }
         ObjectId listed = ObjectId.fromString(line.substring(0, space));
         String name = line.substring(space + 1);
+        if (!name.startsWith(Constants.R_REFS) || !Repository.isValidRefName(name)) {
+            // a pushed checkpoint names it: it is neither looked up nor repeated in a finding
+            return false;
+        }
         @Nullable Ref ref = RepositoryReader.reference(repository, name).orElse(null);
         @Nullable ObjectId now = ref == null ? null : ref.getObjectId();
         if (name.startsWith(StoreReferences.GIT_TAGS)) {

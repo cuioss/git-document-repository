@@ -608,6 +608,8 @@ class StoreConfigurationTest {
                 Arguments.of("anchor.provider", "UPPER", "anchor.provider"),
                 Arguments.of("anchor.provider", "a/b", "anchor.provider"),
                 Arguments.of("anchor.provider", "a.b", "anchor.provider"),
+                // refs/anchoring/checkpoints/ holds the kept checkpoints, whose repair deletes every other reference
+                Arguments.of("anchor.provider", "checkpoints", "anchor.provider"),
                 Arguments.of("anchor.versions", "true", "anchor.versions"),
                 Arguments.of("anchor.checkpoint-interval", "P1Y", "anchor.checkpoint-interval"),
                 Arguments.of("anchor.retry-interval", "PT-1M", "anchor.retry-interval"),

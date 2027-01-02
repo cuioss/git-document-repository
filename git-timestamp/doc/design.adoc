@@ -75,6 +75,9 @@ verification of a token
 header `Authorization: Bearer <token>`; without it no `Authorization` header is sent
 |===
 
+Any other key of the section is refused as `MALFORMED`, `timestamp.<key> is unknown`, before a value is read. A key
+outside `[A-Za-z0-9_.-]{1,64}` is not repeated: the detail is then `timestamp: a key is unknown`.
+
 The owner decided the forms of `timestamp.trust` and `timestamp.credentials` on 2026-11-24.
 
 The TLS connection to the authority is checked against the default trust of the JVM, with TLS 1.2 or 1.3 and the host
@@ -137,8 +140,8 @@ so it cannot break the header.
 
 Each file of `timestamp.trust`:
 
-* is read without following a symbolic link (`LinkOption.NOFOLLOW_LINKS`), only when it is a regular file of at most
-  1 MiB;
+* must be a regular file of at most 1 MiB and no symbolic link. `LinkOption.NOFOLLOW_LINKS` covers the last element of
+  the path only, so a link among its directories is followed;
 * must be ASCII throughout and carry at least one complete `CERTIFICATE` block, from a line
   `-----BEGIN CERTIFICATE-----` to the next line `-----END CERTIFICATE-----`
   (link:{rfc}/rfc7468#section-5.1[RFC 7468, 5.1]); text outside the blocks is ignored;
@@ -220,8 +223,10 @@ deadline passes, and a stalled body is `UNAVAILABLE`:
 An interrupt of the waiting thread, in the wait for the headers or in the body read, is `UNAVAILABLE` with the detail
 `rfc3161: interrupted while waiting for the authority`; the interrupt flag stays set. (OpenJDK 25.0.3's
 `ResponseSubscribers.HttpResponseInputStream` reports an interrupted body read as an `IOException` caused by the
-`InterruptedException`.) Every other I/O failure, the close at the deadline included, is
-`rfc3161: authority unreachable`.
+`InterruptedException`.) Every other I/O failure is `rfc3161: authority unreachable: <class>`, the simple name of the
+exception class. A refused connection is a `ConnectException` (`Rfc3161ObtainTest`), a failed TLS check an
+`SSLHandshakeException` (`ProductionTransportTest`). The message of the exception is left out, since it may name the host. A
+reply body not complete at the deadline is `rfc3161: authority unreachable` alone.
 
 [#debug-logging]
 ==== No credentialed request under debug logging
@@ -273,7 +278,8 @@ JDK began to log lets a credentialed request through while the records are still
 
 ==== The reply
 
-The token is granted only with the `PKIStatus` `granted` (0) or `grantedWithMods` (1). The reply is unreadable, and
+The token is granted only with the `PKIStatus` `granted` (0) or `grantedWithMods` (1). The status alone decides the
+grant: a defined `failInfo` bit beside a granted status is ignored. The reply is unreadable, and
 `REFUSED` as such, when:
 
 * an element of its `statusString` is no well-formed UTF-8 (`PKIFreeText`, a `SEQUENCE OF UTF8String`,
@@ -302,7 +308,7 @@ catalogue].
 |`OK` |a token is obtained |`GIT_TIMESTAMP-1`: alias, object id, the time the token states
 |`UNAVAILABLE` |the authority cannot be reached: connection refused, timeout or another I/O failure; or the shared
 HTTPS client cannot be built, without contacting the authority
-|`GIT_TIMESTAMP-100`: alias, object id, fixed detail
+|`GIT_TIMESTAMP-100`: alias, object id, the detail: a fixed text, for an I/O failure with the class of the exception
 |`REFUSED` |an error status, another HTTP status than 200, another media type, a reply larger than the limit or
 unreadable, a token with another nonce or imprint, a token that does not verify against `timestamp.trust`
 |`GIT_TIMESTAMP-101`: alias, object id, fixed detail
@@ -330,7 +336,10 @@ from an `HttpHandler` of cui-http with an SSL context that trusts the test CA.
 ** a body stalled past the deadline, proved stalled inside the body by the test authority, also with the common pool
    saturated; a read ending after the deadline while the scheduled close never runs; an interrupted body read;
 ** a request of another version than 1, refused by the test authority;
-** the unreachable authority, the unconfigured instance and the `provides` directive;
+** a token granted with modifications, and a grant without a token, without the nonce or with the imprint of another
+   hash algorithm;
+** the octets of a request with a given nonce, compared with a literal;
+** the unreachable authority with the class of its exception, the unconfigured instance and the `provides` directive;
 ** a granted token whose `tsa` names no name of its signer: `REFUSED` with the detail of a token that does not verify;
 ** two providers built by `from` sending on the JVM-wide client; concurrent first calls of a holder publishing exactly
    one client, closed after each round; a holder's client carrying the JVM default `SSLContext` itself;
@@ -338,8 +347,8 @@ from an `HttpHandler` of cui-http with an SSL context that trusts the test CA.
    `UNAVAILABLE` with `rfc3161: the HTTPS client cannot be built` from `obtain` without contacting the authority, and a
    token once the source yields a context, since the failed build published nothing;
 ** a redirect `REFUSED` with HTTP status 302 while the authority sees no second request.
-* `TimestampConfigurationTest`: the keys and refusals of the section `timestamp`. `DerTest`: the bounds of the DER
-  reader.
+* `TimestampConfigurationTest`: the keys and refusals of the section `timestamp`, unknown keys included. `DerTest`: the
+  bounds of the DER reader.
 * `TimestampSecretsTest` (GDR-NFR-3):
 ** no credentialed request under `headers` and `all` of `jdk.httpclient.HttpClient.log`, as a system property and as a
    default of a test-supplied `net.properties`; a system property `errors` beating a `headers` default; a missing or
@@ -353,8 +362,8 @@ from an `HttpHandler` of cui-http with an SSL context that trusts the test CA.
 `javax.net.ssl.trustStore` names a PKCS #12 trust store holding the test CA. A provider built through `from(Map)`:
 
 * obtains a token from an authority whose TLS certificate names its address;
-* is `UNAVAILABLE` with `rfc3161: authority unreachable`, without any exchange, when the TLS certificate names another
-  address (the host name check) or chains to a CA outside the trust store;
+* is `UNAVAILABLE` with `rfc3161: authority unreachable: SSLHandshakeException`, without any exchange, when the TLS
+  certificate names another address (the host name check) or chains to a CA outside the trust store;
 * obtains a token in exactly one exchange from a fourth authority, trusted, correctly named, on a port of its own and
   asked last: the shared client sends to URLs other than the one it was built with.
 
@@ -366,7 +375,7 @@ Requirement: xref:../../doc/requirements/git-timestamp.adoc#GDR-TSA-2[GDR-TSA-2]
 === Design of GDR-TSA-2
 
 `Rfc3161AnchorProvider.verify` hands the stored token to `TimeStampTokens`, which accepts it only when every rule below
-holds. Each rule is checked with `java.security` alone
+holds. What it reads without evaluating is under <<not-evaluated>>. Each rule is checked with `java.security` alone
 (link:{jdk-api}/java.base/java/security/Signature.html[Java SE 25, `Signature`];
 link:{jdk-api}/java.base/java/security/cert/CertPathValidator.html[Java SE 25, `CertPathValidator`]).
 
@@ -457,7 +466,7 @@ content octets (8.8.2).
 
 The signer certificate is one of `timestamp.trust` and valid at the time the token states, or it has a certification
 path to a certificate of `timestamp.trust` at that time (link:{rfc}/rfc5280#section-6[RFC 5280, 6]). Revocation
-checking is off: a verification reaches no network, and the token holds no revocation status of the time of stamping.
+checking is off: a verification reaches no network, and a revocation list carried in the token is not evaluated.
 
 The module assembles the candidate paths itself, depth-first from the exact signer certificate:
 
@@ -466,7 +475,13 @@ The module assembles the candidate paths itself, depth-first from the exact sign
 * a certificate is not added twice to one path;
 * a path holds at most 16 certificates, and at most 256 paths are examined.
 
-A path whose last certificate is issued under the name of a certificate of `timestamp.trust` is validated by
+Only a certificate of `timestamp.trust` that is one of a CA ends a path: its basic constraints assert `cA`
+(link:{rfc}/rfc5280#section-4.2.1.9[RFC 5280, 4.2.1.9]). The PKIX validation does not ask this of its anchor, so the
+module does. Any other certificate, a CA certificate of version 1 included, vouches only for the tokens it signs
+itself. The validity of the certificate that ends a path is not checked. The trust anchor is an input of the
+validation and no part of the path (RFC 5280, 6.1).
+
+A path whose last certificate is issued under the name of such a certificate is validated by
 `CertPathValidator` of the type PKIX at the time of the token. The first that validates is accepted. When no candidate
 validates, the token is `SIGNATURE_INVALID` as an untrusted signer.
 
@@ -496,6 +511,19 @@ of the first certificate of a path, and the PKIX validator runs no checker on an
 path anchored at the signer thus applies no constraint, and a one-certificate path anchored at the signer chains only
 for a self-issued signer. Both observations were made in OpenJDK 25.0.3 only, in its sources and a run of the tests;
 the CI build on Java 27 runs the same tests.
+
+[#not-evaluated]
+==== What is read and not evaluated
+
+These fields of a token are neither evaluated nor reported. Each can be read from the stored token.
+
+* `SignedData` and `SignerInfo` (RFC 5652, 5.1 and 5.3): their versions, the `digestAlgorithms`, the CRLs and the
+  unsigned attributes.
+* The signing certificate attributes (RFC 5035, 3 and 4): `issuerSerial`, the `policies` and every certificate
+  identifier after the first.
+* `TSTInfo` (RFC 3161, 2.4.2): the policy, the serial number, the `accuracy` and the `ordering`.
+* The extensions of the `TSTInfo`, also a critical one. RFC 3161, 2.4.2: requesters "are not mandated to understand the
+  semantics of any extension, if present".
 
 [#tsa-name]
 ==== The `tsa` name
@@ -534,8 +562,11 @@ A `tsa` that names no name of the signer is refused with the detail
 
 ==== Tests
 
-`Rfc3161VerifyTest`:
+`Rfc3161VerifyTest` verifies two tokens OpenSSL 3.0.2 made, and for every other case tokens of the test authority:
 
+* a token of OpenSSL with an ECDSA key and one with an RSA key verify with their `genTime`. Each is
+  `SIGNATURE_INVALID` once one octet is changed. They lie in `src/test/resources/openssl` with their CA certificate and
+  without a private key;
 * a token of the authority verifies with its `genTime`; a token for another object id is `IMPRINT_MISMATCH`;
 * `SIGNATURE_INVALID`: a flipped signature byte; a signer outside `timestamp.trust`, without `id-kp-timeStamping`, or
   with the key usage `keyEncipherment` only (through a path and trusted directly); a signer certificate neither
@@ -545,6 +576,9 @@ A `tsa` that names no name of the signer is refused with the detail
   with both signing certificate attributes; a path is built through one carried intermediate and past an intermediate
   of the same subject name; a missing intermediate, a cyclic set of carried certificates and an intermediate expired
   at the token's time are untrusted;
+* the certificate that ends a path: a signer below a trusted or a carried certificate that is no CA is untrusted. One
+  below a trusted CA certificate that has expired verifies. A path of 16 certificates verifies, one of 17 does not;
+* an encapsulated content of another type than `id-ct-TSTInfo`, and an imprint of another hash algorithm;
 * `sid`: an issuer repeating the name as `PrintableString` verifies, another name and a malformed one are an unknown
   signer; a subject key identifier names the signer, another key identifier names none;
 * AIA, in a JVM of its own (`AiaRetrievalProbe`) started with `-Dcom.sun.security.enableAIAcaIssuers=true` and with

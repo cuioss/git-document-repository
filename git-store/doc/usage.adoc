@@ -83,7 +83,7 @@ Configuration].
 |`repositories[].path`, `repositories[].from` |no |the root of the repository; no day: the entry the alias starts with
 |`commit.email`, `commit.required-trailers` |no |`false`, none
 |`signing.key-source`, `signing.key`, `signing.allowed-signers` |`signing.key` for `StoreWriter.open` |`file`, -, -
-|`anchor.provider` |no |none: nothing is anchored
+|`anchor.provider` |no |none: nothing is anchored; `checkpoints` is refused
 |`anchor.versions`, `anchor.checkpoint-interval`, `anchor.retry-interval` |no |`true`, `P1D`, `PT15M`
 |`anchor.signed.key-source`, `anchor.signed.key`, `anchor.signed.allowed-signers`, `anchor.signed.max-clock-skew` |for
 `anchor.provider` `signed` |`file`, -, -, `PT5M`
@@ -1037,6 +1037,16 @@ due check threw, logged once as `GIT_STORE-116`, with `AnchorSchedule.failure()`
 `FetchSchedule.failure()` does (`ScheduleFailureTest.throwingProviderEndsAnchorSchedule`). When a save, finalize or
 fetch handed the due check over, it ends only that due check and logs no end.
 
+=== Change the anchor provider
+
+A change of `anchor.provider` starts again: each provider has its own notes reference `refs/notes/anchors/<provider>`.
+
+* Every version and checkpoint without a note of the new provider is pending. The due checks prove them with the time
+  of that day, not with the time the former provider stated.
+* The former notes stay and verify only with the former provider. Keep what its verification needs, such as
+  `anchor.signed.allowed-signers`.
+* A verification with the former provider reports `NO_PROOF` for every subject made after the change.
+
 === Read a typed link
 
 `TypedLink.parse` reads the text of a link to a document or to a catalog entry:
@@ -1304,7 +1314,7 @@ be asked afterwards; the repeat then returns it. Some cases are not repaired tha
 |`NO_PROOF` |A finding (`Finding.kind()`) in a successful report of `AnchorVerification.verifyAnchors`: a checkpoint
 or version commit has no note of the provider (<<_findings_of_the_anchor_verification>>).
 |`IMPRINT_MISMATCH`, `SIGNATURE_INVALID`, `CHAIN_BROKEN` |The `Finding.outcome()` of a `PROOF_REJECTED` finding, from
-the provider's `verify` of a stored proof; `SIGNATURE_INVALID` also for a note that is not base64
+the provider's `verify` of a stored proof; `SIGNATURE_INVALID` also for a note that is not base64 or empty
 (<<_findings_of_the_anchor_verification>>).
 |`NOT_SUPPORTED`, `MANAGED_BY_SOURCE` |No operation of `git-store` or of the provider `git` raises them: the
 `PersonDirectory` interface only reads. `NOT_SUPPORTED` is the answer of a provider to a criterion of the person
@@ -1336,8 +1346,13 @@ corrects the remote:
 * `anchor: the newest checkpoint tag points at no commit`: the store never moves or deletes a checkpoint tag in that
   state (`AnchorEngine.checkpoint`).
 * `<notes reference>: no proof predecessor is identified on the notes tip`: the newest notes commit that adds a note
-  adds several notes, or one that is not base64 (`AnchorEngine`, `AnchorNotes.current`; `AnchorNotesTest`). The store
-  writes exactly one note per notes commit.
+  adds several notes, or one that is not base64 or empty (`AnchorEngine`, `AnchorNotes.current`; `AnchorNotesTest`). The
+  store writes exactly one note per notes commit.
+* `REFUSED: signed: previous proof unreadable`, as the reason of a pending subject: the newest note is base64 but no
+  proof of the provider `signed`.
+* `REFUSED: signed: clock behind the previous proof`, as the reason of a pending subject: the newest proof states a
+  time ahead of the clock. First compare the clock of the instance. When that clock is right, the proof was made
+  under a clock that was ahead, and nothing is anchored before its time has come.
 * `REFUSED`, `<notes reference>: 1000000 notes, the most of a notes tree, nothing is anchored`: the notes of the
   provider hold 1,000,000 notes, the limit of a notes tree, and a subject is pending
   (`AnchorEngineTest.notesAtTheirLimit`). The store writes no note that passes the limit, so the proofs anchored
@@ -1354,6 +1369,10 @@ corrects the remote:
 * `anchor: BlobTooLargeException`: the note the newest notes commit adds is larger than the bound of 16 MiB
   (`AnchorNotes.current`, `ExplicitSave.BLOB_LIMIT`). Other reads of the store give this detail too, so it alone does
   not name the cause.
+* `anchor: the highest checkpoint number 999999999 is taken`, logged as `GIT_STORE-118`: somebody pushed a checkpoint
+  tag of that number or of one shortly before it. No checkpoint follows, and the versions are still anchored. Find who
+  may push tags (<<_protect_the_references_on_the_git_server>>). Then remove on the remote every checkpoint tag above
+  the last one that follows the sequence of the store.
 * `anchor: refs/tags/checkpoints/<n>: not kept`, `anchor: the local tag of a kept checkpoint was not written` and
   `anchor: a due checkpoint was not written: <outcome>`: a due checkpoint was not made, logged as `GIT_STORE-118`.
   The proofs of the pending versions were asked for before the due check ended; when one of them got none, the
@@ -1364,16 +1383,22 @@ corrects the remote:
   the outcome of the signing key source or of the write of the commit: `UNAVAILABLE` and `REFUSED` are the key
   source's (`CheckpointsTest.unkeptCheckpointNotPushed`, `untaggedCheckpointIsTold`).
 
-For a newest proof that cannot be continued, the endings `no proof predecessor is identified on the notes tip` and
-`anchor: BlobTooLargeException` of a note, the repair is to set the
-notes reference of the provider on the remote back to the notes commit before the one that added that note, as the
-one deliberate exception to its protection. The subject of that note is then pending, and the next due check proves
+For a newest proof that cannot be continued, the endings are `no proof predecessor is identified on the notes tip`,
+`anchor: BlobTooLargeException` of a note, `signed: previous proof unreadable` and, for a proof dated ahead,
+`signed: clock behind the previous proof`. The repair is to set the
+notes reference of the provider on the remote back to the notes commit before the one that added that note. This is
+the one deliberate exception to its protection. The subject of that note is then pending, and the next due check proves
 it again; the store logs the change as `GIT_STORE-120`. When the note is in the first notes commit of the provider,
 no commit lies before it: the repair is then to delete the notes reference on the remote, under the same exception.
 A first notes commit the store wrote holds this one note, so no other proof goes with it. One written by somebody
 else may hold several: every proof in it goes with the reference, so keep a copy of that commit outside the server
 before the deletion, as evidence of the times it stated. The next due check starts a new chain and proves each
 subject without a note with the time of that day, not with the time a lost proof would have stated.
+
+After proofs dated ahead, set the reference back to the notes commit before the first of them. A checkpoint made under
+the clock that was ahead carries its time too. It stays pending with
+`REFUSED: signed: clock behind the commit time of the subject` until that time is at most
+`anchor.signed.max-clock-skew` ahead.
 
 A due check that logs `GIT_STORE-118` with `the list of references is above 16777216 bytes` is a success and makes no
 checkpoint: the list of the branches, tags and notes of the repository no longer fits the file a checkpoint holds

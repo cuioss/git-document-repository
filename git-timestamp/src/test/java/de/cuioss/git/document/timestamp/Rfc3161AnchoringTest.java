@@ -58,6 +58,7 @@ import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.http.client.handler.HttpHandler;
 import de.cuioss.test.generator.Generators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.dircache.DirCache;
@@ -85,6 +86,7 @@ import org.junit.jupiter.api.io.TempDir;
  * the same provider. An unreachable authority leaves the subject pending without failing the finalize. No test needs
  * network access.
  */
+@EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.TRACE)
 @DisplayName("GDR-TSA-1, GDR-TSA-2, GDR-STORE-15: anchoring with rfc3161 end to end")
 class Rfc3161AnchoringTest {
