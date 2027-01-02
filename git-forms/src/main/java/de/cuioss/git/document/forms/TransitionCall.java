@@ -31,6 +31,7 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.git.document.store.Trailer;
+import de.cuioss.git.document.store.Ulid;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -56,10 +57,12 @@ import org.jspecify.annotations.Nullable;
  *                       draft held none, although its own right does not cover a change of the content: its save
  *                       then refuses an attempt that writes changed content after all (GDR-FORMS-5,
  *                       {@link TransitionGuards})
+ * @param recordId      the ULID of the record of a verdict (GDR-FORMS-20), fixed for the call, so every attempt of its
+ *                       save writes the same file
  */
 record TransitionCall(Caller caller, String pseudonym, Attestation attestation, boolean verified, DocumentKey key,
 Transition transition, Change change, String documentPath, @Nullable StageOperation stageOperation, Instant at,
-boolean contentUnchecked) {
+boolean contentUnchecked, String recordId) {
 
     /** The key of the instant of a completion in {@code gdr.completion}. */
     static final String COMPLETION_AT = "at";
@@ -82,7 +85,7 @@ boolean contentUnchecked) {
     TransitionCall(Caller caller, String pseudonym, Attestation attestation, boolean verified, DocumentKey key,
             Transition transition, Change change, String documentPath) {
         this(caller, pseudonym, attestation, verified, key, transition, change, documentPath, null, Instant.now(),
-                false);
+                false, Ulid.next());
     }
 
     /**
@@ -93,7 +96,7 @@ boolean contentUnchecked) {
      */
     TransitionCall withContentUnchecked(boolean unchecked) {
         return new TransitionCall(caller, pseudonym, attestation, verified, key, transition, change, documentPath,
-                stageOperation, at, unchecked);
+                stageOperation, at, unchecked, recordId);
     }
 
     /**

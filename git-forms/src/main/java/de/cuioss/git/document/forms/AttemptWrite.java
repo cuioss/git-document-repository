@@ -16,33 +16,42 @@
 package de.cuioss.git.document.forms;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 
 
+import de.cuioss.git.document.core.GitTreeEdit;
+import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.workflow.model.Instance;
 import org.jspecify.annotations.Nullable;
 
 /**
  * What one attempt of a save reads and writes of a document or entry beside its parts and its output
  * (GDR-FORMS-3, GDR-FORMS-5): where the document stands by the status on the tip of the attempt, the status the
- * attempt writes, and the content of {@value DocumentLayout#DOCUMENT_FILE} it writes.
+ * attempt writes with the persons who saved content, the records of the review it writes or deletes (GDR-FORMS-20), and
+ * the content of {@value DocumentLayout#DOCUMENT_FILE} it writes.
  * <p>
- * An attempt reads the status ({@link #read}), lets the engine advance it ({@link #advance}) and sets the content of
- * the file ({@link #document(byte[])}). The checks of a saved commit, which write nothing, hold the content alone
+ * An attempt reads the status ({@link #read}), sets the content of the file
+ * ({@link #document(byte[])}) and lets the engine advance the status ({@link #advance}). The checks of a saved commit,
+ * which write nothing, hold the content alone
  * ({@link #ofSaved}). An instance belongs to one attempt and is not shared.
  */
 final class AttemptWrite {
 
     private final @Nullable DocumentUnits units;
-    private final @Nullable Instance instance;
+    private final DocumentStatus.@Nullable Held held;
+    private final List<GitTreeEdit> records = new ArrayList<>();
     private byte @Nullable [] document;
     private byte @Nullable [] status;
 
-    private AttemptWrite(@Nullable DocumentUnits units, @Nullable Instance instance, byte @Nullable [] document) {
+    private AttemptWrite(@Nullable DocumentUnits units, DocumentStatus.@Nullable Held held,
+            byte @Nullable [] document) {
         this.units = units;
-        this.instance = instance;
+        this.held = held;
         this.document = document;
     }
 
@@ -57,7 +66,7 @@ final class AttemptWrite {
      */
     static FormsResult<AttemptWrite> read(YamlDocumentCodec codec, Function<String, Optional<byte[]>> files,
             String documentPath, DocumentDefinition definition) {
-        FormsResult<Instance> current = DocumentStatus.read(codec, files, documentPath, definition.kind().id(),
+        FormsResult<DocumentStatus.Held> current = DocumentStatus.read(codec, files, documentPath, definition.kind().id(),
                 definition.units());
         return current.isOk()
                 ? FormsResult.ok(new AttemptWrite(definition.units(), Objects.requireNonNull(current.value()), null))
@@ -105,34 +114,72 @@ final class AttemptWrite {
     }
 
     /**
+     * The persons the status on the tip lists.
+     *
+     * @return their pseudonyms
+     * @throws IllegalStateException for the content of a saved commit, which read no status
+     */
+    List<String> editors() {
+        return read().editors();
+    }
+
+    /**
      * Sets the status the attempt writes: the status it read, advanced by a transition as one step of the engine
-     * ({@link DocumentUnits#advance}), or as the unit sees it for a stage operation, which moves no state.
+     * ({@link DocumentUnits#advance}), or as the unit sees it for a stage operation, which moves no state; with the
+     * persons of the subject as its editors.
      *
      * @param transitionId the id of the transition, {@code null} for a stage operation
      * @param at           the time of the call, fixed before the first attempt
-     * @return {@link FormsOutcome#OK} with this, or the refusal of the engine as {@link DocumentUnits#advance} maps it
+     * @param subject      what the conditions of the review read, with the editors after the attempt
+     * @param statusPath   the path of the status file, named in the detail of a refusal
+     * @return {@link FormsOutcome#OK} with this, the refusal of the engine as {@link DocumentUnits#advance} maps it,
+     *         or the passed-on {@link StoreOutcome#MALFORMED} for a status above its bound
      * @throws IllegalStateException for the content of a saved commit, which read no status
      */
-    FormsResult<AttemptWrite> advance(@Nullable String transitionId, Instant at) {
-        Instance current = read();
-        if (transitionId == null) {
-            status = DocumentStatus.encode(current);
-            return FormsResult.ok(this);
+    FormsResult<AttemptWrite> advance(@Nullable String transitionId, Instant at, ReviewUnit.Subject subject,
+            String statusPath) {
+        Instance next = read().instance();
+        if (transitionId != null) {
+            FormsResult<Instance> advanced = Objects.requireNonNull(units, "units").advance(next, transitionId,
+                    subject, at);
+            if (!advanced.isOk()) {
+                return new FormsResult<>(advanced.outcome(), null, advanced.detail());
+            }
+            next = Objects.requireNonNull(advanced.value());
         }
-        FormsResult<Instance> advanced = Objects.requireNonNull(units, "units").advance(current, transitionId, at);
-        if (!advanced.isOk()) {
-            return new FormsResult<>(advanced.outcome(), null, advanced.detail());
+        byte[] encoded = DocumentStatus.encode(new DocumentStatus.Held(next, subject.editors()));
+        if (encoded.length > DocumentStatus.MAX_BYTES) {
+            return FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                    statusPath + ": " + DocumentStatus.TOO_LARGE));
         }
-        status = DocumentStatus.encode(Objects.requireNonNull(advanced.value()));
+        status = encoded;
         return FormsResult.ok(this);
     }
 
-    private Instance read() {
-        Instance current = instance;
+    private DocumentStatus.Held read() {
+        DocumentStatus.Held current = held;
         if (current == null) {
             throw new IllegalStateException("the content of a saved commit read no status");
         }
         return current;
+    }
+
+    /**
+     * Adds an edit of a record of the review.
+     *
+     * @param edit the new record, or the deletion of one
+     */
+    void edit(GitTreeEdit edit) {
+        records.add(edit);
+    }
+
+    /**
+     * The edits of the records of the review the attempt makes.
+     *
+     * @return the edits, none for a call that gives no verdict and starts no editing
+     */
+    List<GitTreeEdit> records() {
+        return List.copyOf(records);
     }
 
     /**

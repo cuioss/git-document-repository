@@ -184,7 +184,7 @@ class EncodedLengthTest {
         try (var fixture = DocumentTransitionsTest.open(temp, remote, defined(kind, schema,
                      TestWorkflow.defaults(), DocumentTransitionsTest.template()), (Long) null)) {
             value(fixture.writer().fetch());
-            var attachments = new Attachments(fixture.writer(), kind, schema, DocumentUnits.defaultUnits(), null);
+            var attachments = new Attachments(fixture.writer(), kind, schema, TestWorkflow.defaults().units(), null);
             byte[] content = bytes("an offer");
 
             var result = attachments.attach(AUTHOR, key, "offer.txt", "text/plain", new ByteArrayInputStream(content),
@@ -217,7 +217,7 @@ class EncodedLengthTest {
         try (var fixture = DocumentTransitionsTest.open(temp, remote, defined(kind, schema,
                      TestWorkflow.defaults(), DocumentTransitionsTest.template()), (Long) null)) {
             value(fixture.writer().fetch());
-            var attachments = new Attachments(fixture.writer(), kind, schema, DocumentUnits.defaultUnits(), null);
+            var attachments = new Attachments(fixture.writer(), kind, schema, TestWorkflow.defaults().units(), null);
 
             var result = attachments.detach(AUTHOR, key, attachment, "Remove the offer");
 

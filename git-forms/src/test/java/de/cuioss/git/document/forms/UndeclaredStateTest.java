@@ -299,7 +299,7 @@ class UndeclaredStateTest {
         Arrays.fill(large, (byte) ' ');
         var seeded = seed(remote, key, files -> files.put(statusPath(key), large));
 
-        assertNothingRuns(remote, key, seeded, statusPath(key) + ": too large, more than 4096 bytes", false);
+        assertNothingRuns(remote, key, seeded, statusPath(key) + ": too large, more than 65536 bytes", false);
     }
 
     @Test
@@ -437,7 +437,7 @@ class UndeclaredStateTest {
                         DocumentStatus.stated(Optional.of(bytes("unit: default@1\nstate: review\nholder: x\n")), path,
                                 units), "a status with another key"),
                 () -> assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
-                                path + ": too large, more than 4096 bytes")),
+                                path + ": too large, more than 65536 bytes")),
                         DocumentStatus.stated(Optional.of(large), path, units), "a status above the bound"),
                 () -> assertFalse(units.states().contains(DocumentStatus.ELSEWHERE + "review"),
                         "no state of a unit holds the mark"));

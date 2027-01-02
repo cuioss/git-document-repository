@@ -27,7 +27,6 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
 import static de.cuioss.git.document.forms.IntegrityFixtures.REVIEWER;
 import static de.cuioss.git.document.forms.IntegrityFixtures.WORKFLOW;
-import static de.cuioss.git.document.forms.IntegrityFixtures.complete;
 import static de.cuioss.git.document.forms.IntegrityFixtures.perform;
 import static de.cuioss.git.document.forms.IntegrityFixtures.performed;
 import static de.cuioss.git.document.forms.IntegrityFixtures.submitted;
@@ -42,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -56,6 +56,7 @@ import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.forms.PlacedFixtures.Ran;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import org.eclipse.jgit.api.Git;
@@ -82,6 +83,8 @@ class VerifyFourEyesCompletenessTest {
 
     private static final String NO_VERSION = "INCOMPLETE versions: no version to check";
 
+    private static final String NO_VERSION_OF_ITEM = "INCOMPLETE item: no version to check";
+
     private static final String SHALLOW = "INCOMPLETE git-dir: history is shallow";
 
     @TempDir
@@ -89,7 +92,7 @@ class VerifyFourEyesCompletenessTest {
 
     private String ruled() {
         return PlacedFixtures.configuration(temp, "ruled", DocumentTransitionsTest.perDocument(),
-                FourEyesTest.DISTINCT);
+                IntegrityFixtures.REVIEWED_ONCE);
     }
 
     private static Ran run(String... args) {
@@ -115,12 +118,12 @@ class VerifyFourEyesCompletenessTest {
         var first = document();
         var second = document();
         String afterTheFirst;
-        try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW)) {
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.REVIEWED_ONCE)) {
             submitted(fixture, first);
-            performed(perform(fixture, REVIEWER, first, "approve"));
+            IntegrityFixtures.approved(fixture, REVIEWER, first);
             afterTheFirst = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)).name();
             submitted(fixture, second);
-            performed(perform(fixture, REVIEWER, second, "approve"));
+            IntegrityFixtures.approved(fixture, REVIEWER, second);
         }
         String head = Objects.requireNonNull(tip(remote.repository(), StoreReferences.MAIN)).name();
         String plain = PlacedFixtures.configuration(temp, "plain", DocumentTransitionsTest.perDocument(), WORKFLOW);
@@ -161,7 +164,7 @@ class VerifyFourEyesCompletenessTest {
                 .setNoTags().call().close();
         Git.cloneRepository().setURI(uri).setDirectory(complete.toFile()).setMirror(true).setBranch(StoreReferences.MAIN)
                 .call().close();
-        String found = line(remote, selfApproved, "SAME_PERSON approve");
+        String found = line(remote, selfApproved, "APPROVALS_MISSING approve");
 
         var whole = run(complete.toString(), ruled(), ALIAS);
         var onShallow = run(shallow.toString(), ruled(), ALIAS);
@@ -170,10 +173,10 @@ class VerifyFourEyesCompletenessTest {
         assertAll(
                 () -> assertTrue(Files.isRegularFile(shallow.resolve("shallow")), "the clone has a shallow boundary"),
                 () -> assertEquals(new Ran(1, List.of("kinds=1 versions=1", found), List.of(NOT_READ)), whole,
-                        "the whole clone finds the version its submitter approved"),
+                        "the whole clone finds the version nobody approved"),
                 () -> assertEquals(new Ran(2, List.of(), List.of(SHALLOW)), onShallow,
                         "a history behind a shallow boundary was not read"),
-                () -> assertEquals(new Ran(2, List.of("kinds=1 versions=0"), List.of(NOT_READ, NO_VERSION)),
+                () -> assertEquals(new Ran(2, List.of("kinds=1 versions=0"), List.of(NO_VERSION_OF_ITEM, NOT_READ, NO_VERSION)),
                         withoutTags, "a clone without tags holds no version to check"));
     }
 
@@ -193,36 +196,41 @@ class VerifyFourEyesCompletenessTest {
         var ran = run(gitDir(remote), ruled(), ALIAS);
 
         assertEquals(new Ran(1, List.of("kinds=1 versions=0", foreign + " " + submit + " NOT_A_VERSION"),
-                List.of(NOT_READ, NO_VERSION)), ran, "the finding, and the line of a run without a version");
+                List.of(NO_VERSION_OF_ITEM, NOT_READ, NO_VERSION)), ran, "the finding, and the line of a run without a version");
     }
 
     /**
-     * A document its author wrote and submitted, on whose branch an unsigned commit then names another submitter,
-     * approved by its author.
+     * A document its author wrote and submitted, on whose branch an unsigned commit then adds an approval of
+     * {@code p-reviewer} on the revision, finalized by its author.
+     *
+     * @param forgedActor the person the unsigned commit names
      */
-    private static DocumentKey forgedSubmit(Fixture fixture, LocalRemote remote, String forgedActor) {
+    private static DocumentKey forgedApproval(Fixture fixture, LocalRemote remote, String forgedActor) {
         var key = document();
         var target = StoreReferences.target(key);
         submitted(fixture, key);
+        String revision = Objects.requireNonNull(fixture.transitions().revision(key).value()).revision();
+        String id = Ulid.next();
         Map<String, byte[]> files = new LinkedHashMap<>();
         files(remote.repository(), target).forEach((path, content) -> files.put(path, bytes(content)));
-        files.put(directory(key) + "narrative/summary.adoc", bytes("Submitted by another.\n"));
-        savedBy(remote.repository(), target, new Performed(forgedActor, "submit"), files,
+        files.put(directory(key) + "gdr/reviews/" + id + ".yaml", ReviewRecords.encode(new ReviewRecord(id,
+                "p-reviewer", Instant.parse("2026-12-01T09:00:00Z"), ReviewRecord.Verdict.APPROVAL, null, revision)));
+        savedBy(remote.repository(), target, new Performed(forgedActor, "approve"), files,
                 Objects.requireNonNull(tip(remote.repository(), target)));
         value(fixture.writer().fetch());
-        performed(perform(fixture, AUTHOR, key, "approve"));
+        performed(perform(fixture, AUTHOR, key, "finalize"));
         return key;
     }
 
     @Test
-    @DisplayName("SEC-B-4: with --allowed-signers a version whose submitter an unsigned commit names is UNVERIFIED"
+    @DisplayName("SEC-B-4: with --allowed-signers a version whose approval an unsigned commit brought in is UNVERIFIED"
             + " and ends the run with 1; without the option the run passes it and says that it read no signature")
     void anUnsignedCommitDecidesNoVersion(@Remote LocalRemote remote) throws Exception {
         String seed = seedMain(remote).name();
         var signing = new TestSigning(Integer.MAX_VALUE);
         DocumentKey forged;
-        try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW, signing)) {
-            forged = forgedSubmit(fixture, remote, "p-reviewer");
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.REVIEWED_ONCE, signing)) {
+            forged = forgedApproval(fixture, remote, "p-reviewer");
         }
         String signers = signers(signing, "");
 
@@ -231,7 +239,7 @@ class VerifyFourEyesCompletenessTest {
         var unread = run(gitDir(remote), ruled(), ALIAS);
 
         assertAll(
-                () -> assertEquals(new Ran(1, List.of("kinds=1 versions=1", line(remote, forged, "UNVERIFIED approve")),
+                () -> assertEquals(new Ran(1, List.of("kinds=1 versions=1", line(remote, forged, "UNVERIFIED finalize")),
                         List.of()), verified, "the rule read a commit without a valid signature"),
                 () -> assertEquals(1, optionLast.code(), "the option after --since"),
                 () -> assertEquals(new Ran(0, List.of("kinds=1 versions=1"), List.of(NOT_READ)), unread,
@@ -249,36 +257,39 @@ class VerifyFourEyesCompletenessTest {
     }
 
     @Test
-    @DisplayName("SEC-B-4: the same history signed ends with 0; a signed one that breaks the rule prints"
-            + " SAME_PERSON, and so does an unsigned one")
+    @DisplayName("SEC-B-4: a signed history that keeps the rule ends with 0; a signed version nobody approved and an"
+            + " unsigned approval of a person who did not commit it are reported by the rule")
     void aSignedHistoryIsJudgedByTheRule(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
         var signing = new TestSigning(Integer.MAX_VALUE);
-        var submittedByAnother = document();
+        var reviewed = document();
         String signers = signers(signing, "");
         Ran sound;
-        DocumentKey selfApproved = document();
-        DocumentKey forgedByTheAuthor;
-        try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW, signing)) {
-            performed(fixture.perform(REVIEWER, ATTESTATION, submittedByAnother, "edit",
-                    complete(submittedByAnother, "First")));
-            performed(perform(fixture, REVIEWER, submittedByAnother, "submit"));
-            performed(perform(fixture, AUTHOR, submittedByAnother, "approve"));
+        DocumentKey notApproved = document();
+        DocumentKey forged;
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.REVIEWED_ONCE, signing)) {
+            submitted(fixture, reviewed);
+            IntegrityFixtures.approved(fixture, REVIEWER, reviewed);
             sound = run(SIGNERS, signers, gitDir(remote), ruled(), ALIAS);
-            submitted(fixture, selfApproved);
-            performed(perform(fixture, AUTHOR, selfApproved, "approve"));
-            forgedByTheAuthor = forgedSubmit(fixture, remote, "p-author");
+            forged = forgedApproval(fixture, remote, "p-author");
+        }
+        Path other = Files.createDirectories(temp.resolve("without-review"));
+        try (var fixture = IntegrityFixtures.open(other, remote, WORKFLOW, signing)) {
+            submitted(fixture, notApproved);
+            performed(perform(fixture, AUTHOR, notApproved, "approve"));
         }
 
         var broken = run(SIGNERS, signers, gitDir(remote), ruled(), ALIAS);
 
-        List<String> expected = new ArrayList<>(List.of(line(remote, selfApproved, "SAME_PERSON approve"),
-                line(remote, forgedByTheAuthor, "SAME_PERSON approve")));
-        expected.sort(null);
-        expected.addFirst("kinds=1 versions=3");
+        List<String> ofTheForged = List.of(line(remote, forged, "REVIEWER_UNKNOWN finalize"),
+                line(remote, forged, "APPROVALS_MISSING finalize"));
+        List<String> ofTheOther = List.of(line(remote, notApproved, "APPROVALS_MISSING approve"));
+        List<String> expected = new ArrayList<>(List.of("kinds=1 versions=3"));
+        expected.addAll(forged.id().compareTo(notApproved.id()) < 0 ? ofTheForged : ofTheOther);
+        expected.addAll(forged.id().compareTo(notApproved.id()) < 0 ? ofTheOther : ofTheForged);
         assertAll(
                 () -> assertEquals(new Ran(0, List.of("kinds=1 versions=1"), List.of()), sound,
-                        "every commit the rule read is signed by the key of the file, and another person submitted"),
+                        "every commit the rule read is signed by the key of the file, and another person approved"),
                 () -> assertEquals(new Ran(1, expected, List.of()), broken,
                         "a version that breaks the rule is told so whatever its signatures say"));
     }
@@ -290,9 +301,9 @@ class VerifyFourEyesCompletenessTest {
         seedMain(remote);
         var signing = new TestSigning(Integer.MAX_VALUE);
         var key = document();
-        try (var fixture = IntegrityFixtures.open(temp, remote, WORKFLOW, signing)) {
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.REVIEWED_ONCE, signing)) {
             submitted(fixture, key);
-            performed(perform(fixture, REVIEWER, key, "approve"));
+            IntegrityFixtures.approved(fixture, REVIEWER, key);
         }
         String elsewhere = signers(signing, "paths=\"elsewhere/\" ");
         String within = signers(signing, "paths=\"" + DocumentTransitionsTest.COLLECTION + "/\" ");
@@ -307,7 +318,7 @@ class VerifyFourEyesCompletenessTest {
         var twice = run(SIGNERS, within, SIGNERS, within, gitDir(remote), ruled(), ALIAS);
         var withoutValue = run(SIGNERS);
 
-        String unverified = line(remote, key, "UNVERIFIED approve");
+        String unverified = line(remote, key, "UNVERIFIED finalize");
         assertAll(
                 () -> assertEquals(new Ran(1, List.of("kinds=1 versions=1", unverified), List.of()), outside,
                         "the commits changed paths outside those of the key"),
@@ -328,22 +339,21 @@ class VerifyFourEyesCompletenessTest {
                         "the usage line says where the file comes from"));
     }
 
-    /** The commits a run read for a document with a number of saves that name a transition with the rule. */
+    /** The commits a run read for a document with a number of saves before its approval. */
     private long commitsReadFor(LocalRemote remote, int saves) {
         seedMain(remote);
         var key = document();
-        try (var fixture = IntegrityFixtures.open(temp.resolve("writer-" + saves), remote, WORKFLOW)) {
+        try (var fixture = IntegrityFixtures.open(temp.resolve("writer-" + saves), remote,
+                     IntegrityFixtures.REVIEWED_ONCE)) {
             submitted(fixture, key);
             for (int save = 0; save < saves; save++) {
-                performed(fixture.perform(REVIEWER, ATTESTATION, key, "note",
+                performed(fixture.perform(AUTHOR, ATTESTATION, key, "save",
                         List.of(summary(key, "Note " + save + ".\n"))));
             }
-            performed(perform(fixture, REVIEWER, key, "approve"));
+            IntegrityFixtures.approved(fixture, REVIEWER, key);
         }
-        String signOff = PlacedFixtures.configuration(temp, "sign-off-" + saves, DocumentTransitionsTest.perDocument(),
-                IntegrityFixtures.withClauses(WORKFLOW, "note", "distinct-from submit"));
         var reader = new AtomicReference<CloneReader>();
-        String[] args = {gitDir(remote), signOff, ALIAS};
+        String[] args = {gitDir(remote), ruled(), ALIAS};
 
         Ran ran = PlacedFixtures.run((out, err) -> VerifyFourEyes.run(args, out, err, DocumentDialect.standard(),
                 repository -> {
@@ -352,13 +362,13 @@ class VerifyFourEyesCompletenessTest {
                 }));
 
         assertEquals(new Ran(0, List.of("kinds=1 versions=1"), List.of(NOT_READ)), ran,
-                "the version with " + saves + " saves another person than the submitter signed off");
+                "the version with " + saves + " saves keeps the rule");
         return reader.get().commitsRead();
     }
 
     @Test
-    @DisplayName("GDR-FORMS-20: the commits read for a version grow with the number of its saves that name a"
-            + " transition with the rule, not with their square")
+    @DisplayName("GDR-FORMS-20: the commits read for a version grow with the number of its saves, not"
+            + " with their square")
     void readsTheHistoryOfAVersionOnce(@Remote LocalRemote few, @Remote LocalRemote many) throws Exception {
         Files.createDirectories(temp.resolve("writer-6"));
         Files.createDirectories(temp.resolve("writer-12"));

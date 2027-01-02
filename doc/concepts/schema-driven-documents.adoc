@@ -100,21 +100,24 @@ own states instead of the defaults shown:
 |submit for review
 |save onto the working branch
 
-|rework
+|save
+|save onto the working branch, in draft and during a review; in an approved document it starts the next version as
+draft, and `main` keeps the last version until the next finalize
+
+|approve, request changes
+|save onto the working branch, with a record of the verdict; the document stays in review
+
+|withdraw
 |save onto the working branch; back from review to draft
 
-|approve (finalize)
-|merge into `main` as the next version, by the application; the signed version commit names the approver
-
-|revise
-|save onto the working branch; the next version starts as draft, `main` keeps the last version until the next
-approval
+|finalize
+|merge into `main` as the next version, by the application; the signed version commit names who finalized
 
 |supersede
 |a last finalize marking the document withdrawn, for example when another replaces it; earlier versions stay
 |===
 
-A transition of the application's own, such as `approve` or `publish`, binds to the mechanism `finalize`: it declares
+A transition of the application's own, such as `publish`, binds to the mechanism `finalize`: it declares
 that mechanism, or it declares none and enters a state the workflow marks as finalized, which selects `finalize`.
 
 The states and transitions of a workflow are a unit of the shared workflow engine, `workflow-core` of
@@ -123,13 +126,13 @@ application, which adds its own clauses
 (xref:../adr/0016-Workflow_features_are_defined_by_the_application_and_placed_by_one_rule.adoc[ADR-0016]). The stages
 and the deadlines of a workflow are a YAML file of their own.
 
-*Rights* are names the workflow declares on a transition, a stage operation or a state. The library asks the
-application's access check for each before anything is written and never decides one itself; it also answers which
+*Rights* are names the workflow declares on a transition, an act of the review or a stage operation. The library asks
+the application's access check for each before anything is written and never decides one itself; it also answers which
 transitions a user may perform on a document (xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
 
 *Identity verification* is declared per transition. The library calls the application's verifier before the
 transition writes anything and performs it only on confirmation; how to verify is the application's decision. By
-default every finalize, and so every approval, requires it, no other transition does, and an intermediate save never
+default every finalize requires it, no other transition does, and an intermediate save never
 does (xref:identity-and-signing.adoc#_identity_verification[Identity and Signing, Identity Verification]).
 
 *Deadlines* per state are notification duties and review intervals, computed from the index and the history of the
@@ -138,17 +141,19 @@ limits a duty to the documents it concerns. A deadline may run from a date field
 `offset`) and name the field whose value meets it (`met-by`); its status, open, met or missed, is computed and never
 stored (xref:../requirements/git-forms.adoc#GDR-FORMS-6[GDR-FORMS-6]).
 
-*Rules for every writer* are enforced by the library on every write it makes, whatever a user interface allows.
-The workflow unit declares them, but for the reviewed commit, which is passed with the call: a state marked
-`frozen` ends every change of a document
-(xref:../requirements/git-forms.adoc#GDR-FORMS-17[GDR-FORMS-17]); `reopen-on-save` makes the first save of a finalized
-document the start of its next version (xref:../requirements/git-forms.adoc#GDR-FORMS-18[GDR-FORMS-18]); a finalize
-may name the commit its reviewer saw and is refused when the branch has moved on
-(xref:../requirements/git-forms.adoc#GDR-FORMS-19[GDR-FORMS-19]); and `distinct-from` keeps a transition from the
-person who performed an earlier one or edited the document since the last version, and a transition out of a
-finalized state from the people behind the version that state made
-(xref:../requirements/git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20]). A document whose state the workflow does not
-declare is written by nothing (xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
+*The review* is a unit of the library that one state of a workflow calls, with the number of approvals a finalize takes:
+none, one or two. An approval or a request for changes is given on one revision, a digest of the content of the
+document, by a person who saved no content since the last version. Another revision needs its own approvals, and a
+request for changes keeps its revision from being finalized
+(xref:../requirements/git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20]).
+
+*Rules for every writer* are enforced by the library on every write it makes, whatever a user interface allows: a state
+marked `frozen` ends every change of a document
+(xref:../requirements/git-forms.adoc#GDR-FORMS-17[GDR-FORMS-17]); a finalized document changes only by being reopened with
+its first save, which starts the next version (xref:../requirements/git-forms.adoc#GDR-FORMS-18[GDR-FORMS-18]); a call
+may name the revision its reviewer saw and is refused when the document is at another one
+(xref:../requirements/git-forms.adoc#GDR-FORMS-19[GDR-FORMS-19]); and the review. A document whose state the workflow
+does not declare is written by nothing (xref:../requirements/git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5]).
 
 == Stages Within a Document
 

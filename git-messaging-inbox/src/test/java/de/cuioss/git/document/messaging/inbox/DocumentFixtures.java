@@ -147,6 +147,25 @@ final class DocumentFixtures {
             state closed terminal done success
             """;
 
+    /** A state with a role that calls the review of the library. */
+    private static final String REVIEWED_WORKFLOW = """
+            start draft
+
+            state draft
+                link next submit [noop] ()
+                    do doc.perform
+                        performed -> review
+
+            state review
+                notify quality/reviewer
+                call document.review(approvals = 1)
+                    finalized -> approved
+                    withdrawn -> draft
+
+            state approved terminal done success
+                finalized
+            """;
+
     private DocumentFixtures() {
         // static fixtures only
     }
@@ -162,6 +181,11 @@ final class DocumentFixtures {
 
     static DocumentDefinition memos() {
         return definition("memo", "memos", MEMO_WORKFLOW, null);
+    }
+
+    /** The kind {@code reviewed}: the state {@code review} names a role and calls the review. */
+    static DocumentDefinition reviewed() {
+        return definition("reviewed", "reviewed", REVIEWED_WORKFLOW, null);
     }
 
     /** The kind {@code staged}: a stage in a state without a role, and a state with a role. */
@@ -286,6 +310,21 @@ final class DocumentFixtures {
         Versions save(Instant at, Content content) throws IOException {
             status = DocumentFixtures.status(content.state());
             return save(at, content.text());
+        }
+
+        /** Saves a version while the review the state {@code review} calls is open. */
+        Versions saveInReview(Instant at, String text) throws IOException {
+            status = bytes("""
+                    unit: default@1
+                    state: asked
+                    calls:
+                      - unit: document.review@1
+                        entry: review
+                        state: review
+                        args:
+                          approvals: 1
+                    """);
+            return save(at, text);
         }
 
         /** Saves a version whose file holds the text, beside the status of the version before it, if there is one. */

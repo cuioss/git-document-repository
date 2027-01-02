@@ -108,6 +108,55 @@ final class IntegrityFixtures {
                 frozen
             """;
 
+    /**
+     * A workflow whose state {@code review} calls the review the library ships with two approvals: {@code finalize}
+     * leads to {@code approved}, which {@code save} reopens into {@code draft}, and {@code withdraw} to {@code draft}.
+     */
+    static final String REVIEWED = """
+            start draft
+
+            state draft
+                link next save [noop] ()
+                    mechanism save
+                    do doc.perform
+                        performed -> draft
+                link next edit [noop] ()
+                    mechanism intermediate-save
+                    do doc.perform
+                        performed -> draft
+                link next submit [noop] ()
+                    do doc.perform
+                        performed -> review
+
+            state review
+                call document.review(approvals = 2)
+                    finalized -> approved
+                    withdrawn -> draft
+
+            state approved
+                finalized
+                link next save [noop] ()
+                    do doc.reopen
+                        reopened -> draft
+            """;
+
+    /** {@link #REVIEWED} with one approval. */
+    static final String REVIEWED_ONCE = REVIEWED.replace("approvals = 2", "approvals = 1");
+
+    /**
+     * {@link #WORKFLOW} whose state {@code approved} is reopened into {@code draft} by {@code save} instead of
+     * {@code revise}.
+     */
+    static final String REOPENING = WORKFLOW.replace("""
+                link next revise [noop] ()
+                    do doc.perform
+                        performed -> draft
+            """, """
+                link next save [noop] ()
+                    do doc.reopen
+                        reopened -> draft
+            """);
+
     private IntegrityFixtures() {
     }
 
@@ -165,6 +214,18 @@ final class IntegrityFixtures {
     static Result perform(Fixture fixture, Caller caller, DocumentKey key, String transition,
             DocumentTransitions.Change change) {
         return fixture.transitions().perform(caller, DocumentTransitionsTest.ATTESTATION, key, transition, change);
+    }
+
+    /** A verdict, or a finalize, on the revision the tip holds, without edits. */
+    static Result onRevision(Fixture fixture, Caller caller, DocumentKey key, String act) {
+        return perform(fixture, caller, key, act, DocumentTransitions.Change.of(List.of(), "Review")
+                .ofRevision(Objects.requireNonNull(fixture.transitions().revision(key).value(), "a revision").revision()));
+    }
+
+    /** An approval and the finalize of the approved revision, both by one person, in {@link #REVIEWED_ONCE}. */
+    static Result.Performed approved(Fixture fixture, Caller reviewer, DocumentKey key) {
+        performed(onRevision(fixture, reviewer, key, "approve"));
+        return performed(onRevision(fixture, reviewer, key, "finalize"));
     }
 
     /** A document written and submitted by {@link #AUTHOR}; returns the commit that entered {@code review}. */

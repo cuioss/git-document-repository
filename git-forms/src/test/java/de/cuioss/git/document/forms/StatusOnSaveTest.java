@@ -83,9 +83,6 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("DocumentTransitions, the status on a save (GDR-FORMS-3, GDR-FORMS-5)")
 class StatusOnSaveTest {
 
-    /** {@link IntegrityFixtures#WORKFLOW} with the option: a save of an approved document reopens it as a draft. */
-    private static final String REOPENING = "reopen-on-save draft\n" + WORKFLOW;
-
     private static final String SUMMARY = "narrative/summary.adoc";
 
     private static final Result NOT_IN_STATE = refused(FormsOutcome.TRANSITION_REFUSED,
@@ -361,11 +358,11 @@ class StatusOnSaveTest {
             seedMain(remote);
             var key = document();
             var target = StoreReferences.target(key);
-            try (var fixture = IntegrityFixtures.open(temp, remote, REOPENING)) {
+            try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.REOPENING)) {
                 submitted(fixture, key);
                 performed(perform(fixture, REVIEWER, key, "approve"));
 
-                performed(fixture.perform(AUTHOR, ATTESTATION, key, DocumentUnits.REOPEN_ID,
+                performed(fixture.perform(AUTHOR, ATTESTATION, key, "save",
                         List.of(summary(key, "Changed after the first version.\n"))));
 
                 assertStatusAlone(remote.repository(), target, key, DocumentTransitionsTest.schema(), "draft",

@@ -177,7 +177,16 @@ final class StageChecks {
         if (!encoded.isOk()) {
             return new FormsResult<>(encoded.outcome(), null, encoded.detail());
         }
-        return FormsResult.ok(Optional.of(new GitTreeEdit.Put(path, Objects.requireNonNull(encoded.value()))));
+        return FormsResult.ok(Optional.of(new GitTreeEdit.Put(path, Objects.requireNonNull(encoded.value()),
+                keptMode(attempt.mode(path)))));
+    }
+
+    /**
+     * The mode a stage operation writes the file of its part with: an executable file stays one, since its mode is
+     * content, which a stage operation does not change; every other part is a regular file.
+     */
+    static GitTreeEdit.Mode keptMode(Optional<GitTreeEdit.Mode> held) {
+        return held.filter(GitTreeEdit.Mode.EXECUTABLE_FILE::equals).orElse(GitTreeEdit.Mode.REGULAR_FILE);
     }
 
     /**

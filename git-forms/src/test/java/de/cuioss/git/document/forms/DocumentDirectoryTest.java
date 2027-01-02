@@ -131,9 +131,9 @@ class DocumentDirectoryTest {
         return stored;
     }
 
-    /** The content of the status of a document in a state. */
+    /** The content of the status of a document in a state, whose content {@code AUTHOR} saved. */
     private static String status(String state) {
-        return new String(TestWorkflow.status(state), StandardCharsets.UTF_8);
+        return new String(TestWorkflow.status(state, "p-author"), StandardCharsets.UTF_8);
     }
 
     private static Map<String, @Nullable Object> decoded(FormSchema schema, @Nullable String content) {

@@ -675,7 +675,7 @@ fetch (`NameAndMembershipsWriteTest#shouldAnswerTheNewHoldersOnEveryInstance`):
   the earlier ones;
 * a later erasure records the memberships the entry held last
   (`NameAndMembershipsWriteTest#shouldEraseWithTheNewMemberships`);
-* a rule on two different persons, such as `distinct-from` of `git-forms`, compares pseudonyms and is not affected.
+* a rule on different persons, such as the review of `git-forms`, compares pseudonyms and is not affected.
 
 [[_repair_an_entry_that_does_not_read]]
 === Repair an entry that does not read

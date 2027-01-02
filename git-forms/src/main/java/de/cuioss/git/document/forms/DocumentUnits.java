@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.stream.Stream;
 
 
 import de.cuioss.git.document.core.GitOutcome;
@@ -34,20 +36,18 @@ import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.workflow.dsl.Parsed;
 import de.cuioss.workflow.dsl.UnitParser;
 import de.cuioss.workflow.model.Act;
-import de.cuioss.workflow.model.ActionCall;
+import de.cuioss.workflow.model.ArgValue;
 import de.cuioss.workflow.model.Clause;
 import de.cuioss.workflow.model.Event;
-import de.cuioss.workflow.model.Form;
+import de.cuioss.workflow.model.Frame;
 import de.cuioss.workflow.model.Instance;
-import de.cuioss.workflow.model.Location;
-import de.cuioss.workflow.model.Route;
 import de.cuioss.workflow.model.State;
 import de.cuioss.workflow.model.StateBody;
-import de.cuioss.workflow.model.Token;
 import de.cuioss.workflow.model.Unit;
 import de.cuioss.workflow.runtime.Invocation;
 import de.cuioss.workflow.runtime.Migrated;
 import de.cuioss.workflow.runtime.Offered;
+import de.cuioss.workflow.runtime.OfferedAct;
 import de.cuioss.workflow.runtime.Refusal;
 import de.cuioss.workflow.runtime.Runtime;
 import de.cuioss.workflow.runtime.Step;
@@ -66,37 +66,40 @@ import org.jspecify.annotations.Nullable;
  * in the unit and is written into the commit of the transition (GDR-FORMS-5), so it is at most
  * {@value #MAX_NAME_LENGTH} characters. The one id that may stand in several states, once in each, is
  * {@value #SAVE_ID}: the transition that saves the content of a document in its state. It stays in that state on the
- * mechanism {@code save}, and its right is the right a caller needs to change the content there ({@link #save}). A
- * right stands on a transition only; a state carries none. An id that starts with {@value #RESERVED_ID_PREFIX} is
- * reserved for the transitions the library defines itself. With the clause {@value DocumentDialect#REOPEN_ON_SAVE}
- * the unit has the transition {@value #REOPEN_ID} from every state marked {@value DocumentDialect#FINALIZED} and not
- * {@value DocumentDialect#FROZEN} into the state the clause names, on {@code save}, without identity verification and
- * with the right of the transition {@value #SAVE_ID} of the state it enters; no text declares it.
+ * mechanism {@code save}, and its right is the right a caller needs to change the content there ({@link #save}). In a
+ * finalized state it must reopen the document, with the action {@value DocumentDialect#REOPEN_ACTION}, into the state
+ * editing starts in (GDR-FORMS-18). A right stands on a transition only; a state carries none.
+ * <p>
+ * One state of a unit may call the review the library ships, {@code document.review} (GDR-FORMS-20). The acts of the
+ * review are then the transitions of that state: {@code save}, {@code approve} and {@code changes}, which stay in it,
+ * {@code finalize}, which enters the state the call routes {@code finalized} to, and {@code withdraw}, which enters the
+ * one of {@code withdrawn}. The state of a document in review is the state that calls it, everywhere the library
+ * shows or compares a state. {@link #reviewApprovals()} is the number of approvals the call asks.
  * {@link #defaultUnits()} is the default workflow of GDR-FORMS-5.
  * <p>
- * The text is read by the parser of the engine and held against the rules of its verifier and of the dialect, with
- * the transition of {@value DocumentDialect#REOPEN_ON_SAVE} in place, so a state that only this transition enters is
- * reached. A text they do not accept is the passed-on {@link StoreOutcome#MALFORMED}: a file larger than
- * {@value #MAX_FILE_BYTES} bytes or not UTF-8, a text the parser refuses (a word or a clause the dialect does not
+ * The text is read by the parser of the engine and held against the rules of its verifier and of the dialect,
+ * together with the review. A text they do not accept is the passed-on {@link StoreOutcome#MALFORMED}: a file larger
+ * than {@value #MAX_FILE_BYTES} bytes or not UTF-8, a text the parser refuses (a word or a clause the dialect does not
  * have, an id twice, a clause at a place it does not stand at), a unit the verifier refuses (a state that is never
- * reached or without a body, a route to a state the unit does not have, an outcome that is not routed) and a unit
- * that breaks a rule of the dialect ({@code document.clause}: a clause whose words are not of its form;
- * {@code document.clause-once}; {@code document.state-body}: a state that neither waits for transitions nor is
- * terminal; {@code document.transition-form}: a transition with parameters, of another form than {@code noop} or
+ * reached or without a body, a route to a state the unit does not have, an outcome that is not routed) and a unit that
+ * breaks a rule of the dialect ({@code document.clause}: a clause whose words are not of its form; {@code
+ * document.clause-once}; {@code document.state-body}: a state that neither waits for transitions nor calls the review
+ * nor is terminal; {@code document.transition-form}: a transition with parameters, of another form than {@code noop} or
  * with a condition; {@code document.route-target}: an entry, an exit or an input of the unit, or a transition that
- * leads to no state of it;
- * {@code document.transition-id}: an id another transition has, with the reserved prefix or too long;
- * {@code document.save}: a transition {@value #SAVE_ID} that leaves its state, is on another mechanism than
- * {@code save}, requires identity verification or declares {@code distinct-from};
- * {@code document.frozen}: a frozen state that is not finalized, is the start state, is left, or is entered on
- * another mechanism than {@code finalize}; {@code document.intermediate-save}: a transition on
- * {@code intermediate-save} that changes the state, requires identity verification or declares
- * {@value DocumentDialect#DISTINCT_FROM}; {@code document.distinct-from}: an entry that names no transition of the
- * unit, the transition itself or one on {@code intermediate-save}; {@code document.reopen-on-save}: a clause that
- * names no state, a finalized one or one without the transition {@value #SAVE_ID}, and with it a transition on
- * {@code save} from a finalized state into a finalized one). The detail names the file, the line and the column of each finding and its rule
- * ({@code workflows/approval.cwf:12:5: document.frozen}), never a word of the text (GDR-NFR-3). The units are
- * immutable and may serve every thread.
+ * leads to no state of it; {@code document.transition-id}: an id another transition or the review has, with the
+ * reserved prefix or too long; {@code document.save}: a transition {@value #SAVE_ID} that leaves its state without
+ * reopening a finalized one, stays in a finalized one, is on another mechanism than {@code save} or requires identity
+ * verification, a reopening by another transition, from a state that is not finalized or is frozen, or into a state
+ * that is finalized or offers no transition {@value #SAVE_ID}, and beside a reopening a transition on {@code save} into
+ * a finalized state; {@code document.frozen}: a frozen state that is not finalized, is the start state, is left, or is
+ * entered on another mechanism than {@code finalize}; {@code document.intermediate-save}: a transition on {@code
+ * intermediate-save} that changes the state or requires identity verification; {@code document.review}: a second state
+ * that calls the review, a call in a finalized state, with a condition or whose ends lead elsewhere than to a finalized
+ * and to another, not finalized state, a right of the review on a state that does not call it, and in a unit that calls
+ * it another transition that finalizes a document; {@code document.scope}: a unit of another scope or with the id of
+ * the review). The detail names the file, the line and the column of each finding and its rule ({@code
+ * workflows/approval.cwf:12:5: document.frozen}), never a word of the text (GDR-NFR-3). The units are immutable and may
+ * serve every thread.
  *
  * @since 0.1
  */
@@ -105,21 +108,13 @@ public final class DocumentUnits {
     /** The largest unit text the loader reads, in bytes (1 MiB), the bound of the other files of the configuration. */
     public static final int MAX_FILE_BYTES = KindConfiguration.MAX_FILE_BYTES;
 
-    /** The prefix of a transition id that is reserved for the transitions the library defines itself. */
+    /** The prefix of a transition id that is reserved for the library: no unit declares one. */
     public static final String RESERVED_ID_PREFIX = "gdr-";
 
     /**
-     * The id of the transition the library defines for a unit with {@value DocumentDialect#REOPEN_ON_SAVE}
-     * (GDR-FORMS-18): from a state marked {@value DocumentDialect#FINALIZED} and not {@value DocumentDialect#FROZEN}
-     * into the state the clause names. No text declares it. {@link DocumentTransitions} writes the trailer
-     * {@code Transition: gdr-reopen} for this transition only. The trailer alone proves no more than any other: a
-     * caller of {@code StoreWriter} can write it as well, through {@code Attestation.operation}.
-     */
-    public static final String REOPEN_ID = RESERVED_ID_PREFIX + "reopen";
-
-    /**
      * The id of the transition that saves the content of a document in its state (GDR-FORMS-5): an act that stays in
-     * its state on the mechanism {@code save}. It may stand once in each state.
+     * its state on the mechanism {@code save}, or reopens a finalized document (GDR-FORMS-18). It may stand once in
+     * each state.
      */
     public static final String SAVE_ID = "save";
 
@@ -128,6 +123,9 @@ public final class DocumentUnits {
 
     /** The most findings a detail names. */
     private static final int MAX_FINDINGS = 5;
+
+    /** The rule of a unit of another scope than that of a document, or with the id of the review. */
+    private static final String SCOPE_RULE = "document.scope";
 
     private static final String STATE = "state";
 
@@ -155,22 +153,15 @@ public final class DocumentUnits {
                         performed -> review
 
             state review
-                link next save [noop] ()
-                    mechanism save
-                    do doc.perform
-                        performed -> review
-                link next approve [noop] ()
-                    do doc.perform
-                        performed -> approved
-                link next rework [noop] ()
-                    do doc.perform
-                        performed -> draft
+                call document.review(approvals = 0)
+                    finalized -> approved
+                    withdrawn -> draft
 
             state approved
                 finalized
-                link next revise [noop] ()
-                    do doc.perform
-                        performed -> draft
+                link next save [noop] ()
+                    do doc.reopen
+                        reopened -> draft
                 link next supersede [noop] ()
                     do doc.perform
                         performed -> superseded
@@ -179,63 +170,89 @@ public final class DocumentUnits {
                 finalized
             """;
 
-    /** The subject of every step: the dialect has no condition that reads one. */
-    private static final Object SUBJECT = new Object();
+    /** The subject of a question no condition answers. */
+    private static final ReviewUnit.Subject NOBODY = new ReviewUnit.Subject("", List.of(), List.of(), null, false);
 
-    private static final DocumentUnits DEFAULT = Objects.requireNonNull(
-            parse(DEFAULT_PATH, DEFAULT_TEXT.getBytes(StandardCharsets.UTF_8)).value(), "the default unit");
+    private static final DocumentUnits DEFAULT = shipped();
 
-    private final Unit declared;
-    private final Unit effective;
+    private final Unit unit;
+    private final Unit review;
     private final Runtime<Object, Object> runtime;
     private final Map<String, Marks> statesByName;
-    private final @Nullable String reopenState;
-    private final @Nullable String reopenRight;
-    private final List<Transition> declaredTransitions;
+    private final @Nullable Reviewing reviewing;
+    private final List<Transition> transitions;
     private final Map<Place, List<Clause>> transitionClauses;
 
-    private DocumentUnits(Unit declared, Unit effective, Runtime<Object, Object> runtime) {
-        this.declared = declared;
-        this.effective = effective;
+    private DocumentUnits(Unit unit, Unit review, Runtime<Object, Object> runtime) {
+        this.unit = unit;
+        this.review = review;
         this.runtime = runtime;
         Map<String, Marks> states = new LinkedHashMap<>();
-        for (State state : declared.states()) {
+        for (State state : unit.states()) {
             states.put(state.id(), new Marks(DocumentRules.isMarked(state, DocumentDialect.FINALIZED),
                     DocumentRules.isMarked(state, DocumentDialect.FROZEN),
                     DocumentRules.value(state.clauses(), DocumentDialect.NOTIFIED).map(DocumentUnits::membership)
                             .orElse(null), state.clauses()));
         }
         this.statesByName = states;
-        this.reopenState = DocumentRules.value(declared.header(), DocumentDialect.REOPEN_ON_SAVE).orElse(null);
-        this.reopenRight = reopenRight(declared).map(DocumentDialect::text).orElse(null);
-        List<Transition> transitions = new ArrayList<>();
+        List<Transition> resolved = new ArrayList<>();
         Map<Place, List<Clause>> clauses = new LinkedHashMap<>();
-        for (State state : declared.states()) {
+        @Nullable Reviewing called = null;
+        for (State state : unit.states()) {
             for (Act act : DocumentRules.acts(state)) {
                 String target = DocumentRules.target(act, state);
-                Mechanism mechanism = DocumentRules.mechanism(act, states.get(target).finalized());
-                List<String> listed = DocumentRules.distinctFrom(act);
-                Transition.Distinct distinct = listed.isEmpty() ? Transition.Distinct.NONE
-                        : new Transition.Distinct(
-                        listed.stream().filter(id -> !Transition.Distinct.EVERY_EDITOR.equals(id)).distinct()
-                                .toList(),
-                        listed.contains(Transition.Distinct.EVERY_EDITOR));
-                transitions.add(new Transition(act.id(), state.id(), target, mechanism,
-                        DocumentRules.stepUp(act, mechanism),
-                        DocumentRules.value(act.clauses(), DocumentDialect.RIGHT).orElse(null), distinct));
+                resolved.add(resolved(state.id(), act, target, states.get(target).finalized(),
+                        DocumentRules.value(act.clauses(), DocumentDialect.RIGHT).orElse(null)));
                 clauses.put(new Place(state.id(), act.id()), act.clauses());
             }
+            Optional<StateBody.Call> call = DocumentRules.call(state);
+            if (call.isPresent()) {
+                called = new Reviewing(state.id(), DocumentRules.approvals(call.get()), call.get().args());
+                for (Act act : review.states().stream().flatMap(own -> DocumentRules.acts(own).stream()).toList()) {
+                    String end = act.routes().getFirst().target();
+                    Optional<String> routed = DocumentRules.target(call.get(), end);
+                    String target = routed.orElse(state.id());
+                    resolved.add(resolved(state.id(), act, target, states.get(target).finalized(),
+                            reviewRight(state, act.id())));
+                    clauses.put(new Place(state.id(), act.id()), act.clauses());
+                }
+            }
         }
-        this.declaredTransitions = List.copyOf(transitions);
+        this.reviewing = called;
+        this.transitions = List.copyOf(resolved);
         this.transitionClauses = clauses;
+    }
+
+    private static Transition resolved(String from, Act act, String target, boolean finalized,
+            @Nullable String right) {
+        Mechanism mechanism = DocumentRules.mechanism(act, finalized);
+        return new Transition(act.id(), from, target, mechanism, DocumentRules.stepUp(act, mechanism), right);
+    }
+
+    /** The right a state that calls the review declares for an act of it. */
+    private static @Nullable String reviewRight(State state, String act) {
+        return state.clauses().stream()
+                .filter(clause -> DocumentDialect.REVIEW_RIGHT.equals(clause.keyword()))
+                .map(clause -> DocumentDialect.text(clause).split(" ", -1))
+                .filter(words -> words[0].equals(act)).map(words -> words[1]).findFirst().orElse(null);
+    }
+
+    /**
+     * The call of the review a unit makes.
+     *
+     * @param state     the state that calls it
+     * @param approvals the approvals it asks
+     * @param args      the arguments of the call, as the engine binds them
+     */
+    private record Reviewing(String state, int approvals, Map<String, ArgValue> args) {
     }
 
     /**
      * The default workflow (GDR-FORMS-5): {@code draft}, {@code review}, {@code approved} and {@code superseded},
      * the last two marked {@value DocumentDialect#FINALIZED}, with the transitions {@value #SAVE_ID} (in
-     * {@code draft} and in {@code review}), {@code edit} (an {@code intermediate-save} in {@code draft}),
-     * {@code submit}, {@code approve}, {@code rework}, {@code revise} and {@code supersede}. No transition declares a
-     * right.
+     * {@code draft}, and in {@code approved}, where it reopens the document into {@code draft}), {@code edit} (an
+     * {@code intermediate-save} in {@code draft}), {@code submit} and {@code supersede}. {@code review} calls the
+     * review the library ships and asks no approval. No transition declares a right.
      *
      * @return the default unit
      */
@@ -288,12 +305,25 @@ public final class DocumentUnits {
         if (!(parsed instanceof Parsed.Ready(Unit unit, var _))) {
             return malformed(places(parsed.findings()));
         }
-        Unit effective = reopening(unit);
-        return switch (Verifier.verify(List.of(effective), dialect.engine())) {
+        if (!DocumentDialect.SCOPE.equals(unit.scope()) || ReviewUnit.ID.equals(unit.ref().id())) {
+            return malformed(places(List.of(Finding.error(SCOPE_RULE, unit.location(),
+                    "A unit of a document has the scope document and an id of its own"))));
+        }
+        // read in the same dialect, since an application extends the words both are written in
+        Parsed shipped = UnitParser.parse(ReviewUnit.path(), ReviewUnit.text(), dialect.engine());
+        if (!(shipped instanceof Parsed.Ready(Unit review, var _))) {
+            return malformed(places(shipped.findings()));
+        }
+        return switch (Verifier.verify(List.of(unit, review), dialect.engine())) {
             case Verification.Verified verified -> FormsResult.ok(
-                    new DocumentUnits(unit, effective, Runtime.of(verified.units(), dialect.engine())));
+                    new DocumentUnits(unit, review, Runtime.of(verified.units(), dialect.engine())));
             case Verification.Refused refused -> malformed(places(refused.findings()));
         };
+    }
+
+    private static DocumentUnits shipped() {
+        FormsResult<DocumentUnits> parsed = parse(DEFAULT_PATH, DEFAULT_TEXT.getBytes(StandardCharsets.UTF_8));
+        return Objects.requireNonNull(parsed.value(), () -> "the default unit: " + parsed.detail());
     }
 
     /** The places and the rules of findings, as the detail of a refusal names them. */
@@ -303,58 +333,6 @@ public final class DocumentUnits {
                         + finding.rule())
                 .toList();
         return String.join("; ", places) + (findings.size() > MAX_FINDINGS ? "; and further findings" : "");
-    }
-
-    /**
-     * The unit with the transition {@value #REOPEN_ID} in every state marked {@value DocumentDialect#FINALIZED} and
-     * not {@value DocumentDialect#FROZEN}, for a unit with the clause {@value DocumentDialect#REOPEN_ON_SAVE}; the
-     * unit itself without it. The added act stands at the place of the clause and carries the right of the transition
-     * {@value #SAVE_ID} of the state the clause names.
-     */
-    private static Unit reopening(Unit unit) {
-        Optional<Clause> clause = DocumentRules.clause(unit.header(), DocumentDialect.REOPEN_ON_SAVE);
-        if (clause.isEmpty()) {
-            return unit;
-        }
-        Location place = clause.get().location();
-        String target = DocumentDialect.text(clause.get());
-        List<State> states = new ArrayList<>();
-        for (State state : unit.states()) {
-            boolean reopened = DocumentRules.isMarked(state, DocumentDialect.FINALIZED)
-                    && !DocumentRules.isMarked(state, DocumentDialect.FROZEN)
-                    && (state.body() instanceof StateBody.Wait || state.body() instanceof StateBody.Terminal);
-            if (!reopened) {
-                states.add(state);
-                continue;
-            }
-            List<Clause> clauses = new ArrayList<>();
-            clauses.add(new Clause(DocumentDialect.MECHANISM,
-                    List.of(new Token(Mechanism.SAVE.fileName(), place)), place));
-            clauses.add(new Clause(DocumentDialect.STEP_UP, List.of(new Token(DocumentDialect.NO, place)), place));
-            reopenRight(unit).ifPresent(clauses::add);
-            List<Act> acts = new ArrayList<>(DocumentRules.acts(state));
-            acts.add(new Act(DocumentDialect.RELATION, Form.NOOP, REOPEN_ID, List.of(), null,
-                    new ActionCall(DocumentDialect.ACTION, Map.of(), place),
-                    List.of(new Route(DocumentDialect.OUTCOME, target, null, List.of(), place)), clauses, place));
-            states.add(new State(state.id(), new StateBody.Wait(acts), state.clauses(), state.location(),
-                    state.lastLine()));
-        }
-        return new Unit(unit.ref(), unit.format(), unit.headerLine(), unit.verbatim(), unit.scope(), unit.type(),
-                unit.frontmatter(), unit.header(), unit.inputs(), unit.entries(), unit.exits(), unit.start(), states,
-                unit.migrations(), unit.location(), unit.startsAt());
-    }
-
-    /**
-     * The clause {@value DocumentDialect#RIGHT} of the transition {@value #SAVE_ID} of the state a unit reopens into.
-     *
-     * @return the clause, or empty for a unit without {@value DocumentDialect#REOPEN_ON_SAVE}, for a state the unit
-     *         does not have or that offers no such transition, and for a transition without a right
-     */
-    private static Optional<Clause> reopenRight(Unit unit) {
-        Optional<String> target = DocumentRules.value(unit.header(), DocumentDialect.REOPEN_ON_SAVE);
-        return unit.states().stream().filter(state -> target.filter(state.id()::equals).isPresent()).findFirst()
-                .flatMap(DocumentRules::saveOf)
-                .flatMap(save -> DocumentRules.clause(save.clauses(), DocumentDialect.RIGHT));
     }
 
     /** The team and the role of a clause {@value DocumentDialect#NOTIFIED}, the role alone when it has no other form. */
@@ -386,13 +364,12 @@ public final class DocumentUnits {
     }
 
     /**
-     * The unit as its text declares it, for the tools of the engine that print or draw a unit. It does not hold the
-     * transition {@value #REOPEN_ID}.
+     * The unit as its text declares it, for the tools of the engine that print or draw a unit.
      *
      * @return the unit
      */
     public Unit unit() {
-        return declared;
+        return unit;
     }
 
     /**
@@ -401,7 +378,7 @@ public final class DocumentUnits {
      * @return {@code <id>@<version>}
      */
     public String reference() {
-        return declared.ref().id() + "@" + declared.ref().version();
+        return unit.ref().id() + "@" + unit.ref().version();
     }
 
     /**
@@ -419,7 +396,7 @@ public final class DocumentUnits {
      * @return the name of the state
      */
     public String initialState() {
-        return declared.start();
+        return unit.start();
     }
 
     /**
@@ -458,12 +435,56 @@ public final class DocumentUnits {
     }
 
     /**
-     * The state a save of a finalized document reopens it into (GDR-FORMS-18).
+     * The approvals the finalize of a document takes (GDR-FORMS-20).
      *
-     * @return the state of the clause {@value DocumentDialect#REOPEN_ON_SAVE}, or empty without it
+     * @return the number the state that calls the review asks, {@code 0} included, or empty for a unit without review
      */
-    public Optional<String> reopenOnSave() {
-        return Optional.ofNullable(reopenState);
+    public OptionalInt reviewApprovals() {
+        @Nullable Reviewing called = reviewing;
+        return called == null ? OptionalInt.empty() : OptionalInt.of(called.approvals());
+    }
+
+    /**
+     * Whether the conditions of the review decide a transition (GDR-FORMS-20): a verdict or a finalize of a unit with
+     * review.
+     *
+     * @param transition a transition of the unit
+     * @return whether its call reads the verdicts
+     */
+    boolean asksReview(Transition transition) {
+        return reviewing != null && (transition.mechanism() == Mechanism.FINALIZE || verdict(transition).isPresent());
+    }
+
+    /**
+     * Whether a transition reopens a finalized document (GDR-FORMS-18).
+     *
+     * @param transition a transition of the unit
+     * @return whether it is the transition {@value #SAVE_ID} of a finalized state into one that is not
+     */
+    boolean reopens(Transition transition) {
+        return SAVE_ID.equals(transition.id()) && leavesFinalized(transition);
+    }
+
+    /**
+     * Whether a transition leads from a finalized state to one that is not.
+     *
+     * @param transition a transition of the unit
+     * @return whether editing starts again with it
+     */
+    boolean leavesFinalized(Transition transition) {
+        return isFinalized(transition.from()) && !isFinalized(transition.to());
+    }
+
+    /**
+     * The verdict a transition records.
+     *
+     * @param transition a transition of the unit
+     * @return the verdict of an act of the review, empty for every other transition
+     */
+    Optional<ReviewRecord.Verdict> verdict(Transition transition) {
+        @Nullable Reviewing called = reviewing;
+        return called != null && called.state().equals(transition.from()) ? ReviewUnit.verdict(transition.id())
+                : Optional.empty();
     }
 
     /**
@@ -481,7 +502,7 @@ public final class DocumentUnits {
 
     /**
      * The transition that saves the content of a document in a state (GDR-FORMS-5): the transition
-     * {@value #SAVE_ID} of the state, or the transition {@value #REOPEN_ID} of a finalized state the unit reopens.
+     * {@value #SAVE_ID} of the state, which reopens the document when the state is finalized and the unit says so.
      * Its right is the right a caller needs to change the content of a document in the state, by any call; a state
      * without such a transition takes no changed content.
      *
@@ -491,7 +512,7 @@ public final class DocumentUnits {
      */
     public Optional<Transition> save(String state) {
         return transitions(state).stream()
-                .filter(transition -> SAVE_ID.equals(transition.id()) || REOPEN_ID.equals(transition.id()))
+                .filter(transition -> SAVE_ID.equals(transition.id()))
                 .findFirst();
     }
 
@@ -537,16 +558,16 @@ public final class DocumentUnits {
     }
 
     /**
-     * The transitions the text declares, in its order; the transition {@value #REOPEN_ID} is not among them.
+     * The transitions of the unit, in the order of its text, those of the review at the state that calls it.
      *
      * @return the transitions
      */
     public List<Transition> transitions() {
-        return declaredTransitions;
+        return transitions;
     }
 
     /**
-     * The transitions that leave a state, in the order of the text, the transition {@value #REOPEN_ID} last.
+     * The transitions that leave a state, in the order of the text.
      *
      * @param state the name of a state
      * @return the transitions, none for a name the unit does not have
@@ -554,19 +575,7 @@ public final class DocumentUnits {
      */
     public List<Transition> transitions(String state) {
         Objects.requireNonNull(state, STATE);
-        List<Transition> leaving = new ArrayList<>(
-                declaredTransitions.stream().filter(transition -> transition.from().equals(state)).toList());
-        reopening(state).ifPresent(leaving::add);
-        return List.copyOf(leaving);
-    }
-
-    private Optional<Transition> reopening(String state) {
-        Marks marks = statesByName.get(state);
-        @Nullable String target = reopenState;
-        if (target == null || marks == null || !marks.finalized() || marks.frozen()) {
-            return Optional.empty();
-        }
-        return Optional.of(new Transition(REOPEN_ID, state, target, Mechanism.SAVE, false, reopenRight));
+        return transitions.stream().filter(transition -> transition.from().equals(state)).toList();
     }
 
     /**
@@ -581,11 +590,7 @@ public final class DocumentUnits {
     public FormsResult<Transition> transition(String id, String currentState) {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(currentState, "currentState");
-        if (REOPEN_ID.equals(id) && reopenState != null) {
-            return reopening(currentState).map(FormsResult::ok).orElseGet(
-                    () -> FormsResult.of(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_CURRENT_STATE));
-        }
-        List<Transition> named = declaredTransitions.stream().filter(transition -> transition.id().equals(id))
+        List<Transition> named = transitions.stream().filter(transition -> transition.id().equals(id))
                 .toList();
         if (named.isEmpty()) {
             return FormsResult.of(FormsOutcome.TRANSITION_REFUSED, DocumentTransitions.NOT_IN_WORKFLOW);
@@ -605,7 +610,7 @@ public final class DocumentUnits {
      */
     public Optional<Transition> transition(String id) {
         Objects.requireNonNull(id, "id");
-        return declaredTransitions.stream().filter(transition -> transition.id().equals(id)).findFirst();
+        return transitions.stream().filter(transition -> transition.id().equals(id)).findFirst();
     }
 
     /**
@@ -614,28 +619,55 @@ public final class DocumentUnits {
      * @return the instance
      */
     Instance start() {
-        return new Instance(effective.ref(), effective.start(), List.of());
+        return instanceIn(unit.start());
     }
 
     /**
-     * The instance of a status as this unit sees it: moved by the migrations the unit declares, in a state the unit
-     * has. The version a status names decides nothing: a state the unit has stays whatever the version, as the engine
-     * migrates ({@code Runtime.normalise} of workflow-core 0.1.0-SNAPSHOT).
+     * The instance of a document in a state: with the review open in the state that calls it, which has one state of
+     * its own, and without an open call in every other.
+     *
+     * @param state the name of a state of the unit
+     * @return the instance
+     */
+    Instance instanceIn(String state) {
+        @Nullable Reviewing called = reviewing;
+        if (called == null || !called.state().equals(state)) {
+            return new Instance(unit.ref(), state, List.of());
+        }
+        return new Instance(unit.ref(), ReviewUnit.STATE,
+                List.of(new Frame(review.ref(), ReviewUnit.ENTRY, state, called.args())));
+    }
+
+    /**
+     * The state of a document by its instance: the state of the unit, also while its review is open.
+     *
+     * @param instance an instance of the unit
+     * @return the state the instance is in, or the one that made its first open call
+     */
+    static String documentState(Instance instance) {
+        return instance.frames().isEmpty() ? instance.state() : instance.frames().getFirst().callerState();
+    }
+
+    /**
+     * The instance of a status as this unit sees it: the state of the document, moved by the migrations the unit
+     * declares, with the review open when the unit calls it there. So a document in that state follows a unit that adds
+     * or drops the call or asks another number of approvals: the verdicts lie beside the status, and a finalize counts
+     * them by the unit as it is. The version a status names decides nothing: a state the unit has stays whatever the
+     * version, as the engine migrates ({@code Runtime.normalise} of workflow-core 0.1.0-SNAPSHOT).
      *
      * @param instance the instance a status holds
      * @return {@link FormsOutcome#OK} with the instance, or the passed-on {@link StoreOutcome#MALFORMED} with
      *         {@value TransitionGuards#UNDECLARED} for an instance of another unit, in a state the unit neither has nor
-     *         declares a migration from, or with an open call, which no unit of the dialect makes
+     *         declares a migration from, and with another open call than that of the review
      */
     FormsResult<Instance> current(Instance instance) {
-        if (!instance.unit().id().equals(effective.ref().id()) || !instance.frames().isEmpty()) {
-            return malformed(TransitionGuards.UNDECLARED);
-        }
-        if (!(runtime.normalise(instance) instanceof Migrated.Current(Instance moved))
-                || !moved.unit().equals(effective.ref()) || !statesByName.containsKey(moved.state())) {
-            return malformed(TransitionGuards.UNDECLARED);
-        }
-        return FormsResult.ok(moved);
+        boolean reviewed = instance.frames().size() == 1 && ReviewUnit.STATE.equals(instance.state())
+                && ReviewUnit.ID.equals(instance.frames().getFirst().unit().id())
+                && ReviewUnit.ENTRY.equals(instance.frames().getFirst().entry());
+        Instance resting = reviewed ? new Instance(instance.unit(), documentState(instance), List.of()) : instance;
+        return instance.unit().id().equals(unit.ref().id()) && resting.frames().isEmpty()
+                && runtime.normalise(resting) instanceof Migrated.Current(Instance moved)
+                ? FormsResult.ok(instanceIn(moved.state())) : malformed(TransitionGuards.UNDECLARED);
     }
 
     /**
@@ -643,17 +675,23 @@ public final class DocumentUnits {
      *
      * @param instance the instance of the document, as {@link #current(Instance)} returned it
      * @param id       the id of the transition
+     * @param subject  what the conditions of the review read
      * @param now      the time of the call
      * @return {@link FormsOutcome#OK} with the instance in the state the transition enters;
      *         {@link FormsOutcome#TRANSITION_REFUSED} for a transition the state does not have and for one the
-     *         engine refuses otherwise; the passed-on {@link StoreOutcome#MALFORMED} with
+     *         engine refuses otherwise; the outcome of a condition of the review that does not hold
+     *         ({@link ReviewUnit.Refusal}); the passed-on {@link StoreOutcome#MALFORMED} with
      *         {@value TransitionGuards#UNDECLARED} for an instance the unit has no place for; the passed-on
      *         {@link GitOutcome#FAILED} for a step the engine could not settle. A detail names the rule, never a
      *         state or an id
      */
-    FormsResult<Instance> advance(Instance instance, String id, Instant now) {
+    FormsResult<Instance> advance(Instance instance, String id, ReviewUnit.Subject subject, Instant now) {
+        Optional<ReviewUnit.Refusal> unreviewed = unreviewed(documentState(instance), id, subject);
+        if (unreviewed.isPresent()) {
+            return unreviewed.get().refused().result();
+        }
         Step<Object> step = runtime.advance(instance, new Event.Act(instance.state(), id, Map.of()),
-                new Invocation<>(SUBJECT, now));
+                new Invocation<>(subject, now));
         return switch (step) {
             case Step.Resting<Object> resting -> FormsResult.ok(resting.instance());
             case Step.Ended<Object> ended -> FormsResult.ok(ended.instance());
@@ -664,7 +702,26 @@ public final class DocumentUnits {
         };
     }
 
+    /**
+     * Why a finalize that leaves a finalized state of a unit with a review is refused: it makes a version without a
+     * review of its own, so it takes the content the last one approved and none of the call.
+     */
+    private Optional<ReviewUnit.Refusal> unreviewed(String state, String id, ReviewUnit.Subject subject) {
+        @Nullable Reviewing called = reviewing;
+        boolean finalizes = called != null && isFinalized(state) && transitions(state).stream()
+                .anyMatch(leaving -> leaving.id().equals(id) && leaving.mechanism() == Mechanism.FINALIZE);
+        if (!finalizes) {
+            return Optional.empty();
+        }
+        return subject.changed() ? Optional.of(ReviewUnit.Refusal.APPROVALS_MISSING)
+                : subject.finalizeRefused(called.approvals());
+    }
+
     private static FormsResult<Instance> refusal(Refusal refusal) {
+        Optional<ReviewUnit.Refusal> condition = ReviewUnit.Refusal.of(refusal.reason());
+        if (condition.isPresent()) {
+            return condition.get().refused().result();
+        }
         return switch (refusal.code()) {
             case UNKNOWN_ACT, STALE_STATE -> FormsResult.of(FormsOutcome.TRANSITION_REFUSED,
                     DocumentTransitions.NOT_IN_CURRENT_STATE);
@@ -675,26 +732,38 @@ public final class DocumentUnits {
     }
 
     /**
-     * The transitions the engine offers a document, in the order of the text, the transition {@value #REOPEN_ID}
-     * last.
+     * The transitions the engine offers a document, in the order of the text, whether or not a condition of the review
+     * holds for the caller ({@link #refused}).
      *
      * @param state the state of the document
      * @param now   the time of the call
-     * @return the transitions the engine offers and would perform; none for a state the unit does not have
+     * @return the transitions the engine offers; none for a state the unit does not have
      */
     List<Transition> offered(String state, Instant now) {
-        if (!statesByName.containsKey(state) || !(runtime.offer(new Instance(effective.ref(), state, List.of()),
-                new Invocation<>(SUBJECT, now)) instanceof Offered.Offer offer)) {
-            return List.of();
-        }
-        List<Transition> offered = new ArrayList<>();
-        for (var each : offer.acts()) {
-            if (each.grant() instanceof Grant.Held) {
-                Optional.ofNullable(transition(each.act().id(), offer.instance().state()).value())
-                        .ifPresent(offered::add);
-            }
-        }
-        return List.copyOf(offered);
+        return offer(state, NOBODY, now).stream()
+                .flatMap(offered -> Optional.ofNullable(transition(offered.act().id(), state).value()).stream())
+                .toList();
+    }
+
+    /**
+     * Why a condition of the review refuses a transition of a document in the state it leaves, asked from the engine.
+     *
+     * @param transition a transition of the unit
+     * @param subject    what the conditions read
+     * @param now        the time of the call
+     * @return the refusal, or empty for a transition whose conditions hold
+     */
+    Optional<ReviewUnit.Refusal> refused(Transition transition, ReviewUnit.Subject subject, Instant now) {
+        return unreviewed(transition.from(), transition.id(), subject)
+                .or(() -> offer(transition.from(), subject, now).stream()
+                        .filter(offered -> offered.act().id().equals(transition.id()))
+                        .flatMap(offered -> offered.grant() instanceof Grant.NotHeld(var reason)
+                                ? ReviewUnit.Refusal.of(reason).stream() : Stream.empty()).findFirst());
+    }
+
+    private List<OfferedAct> offer(String state, ReviewUnit.Subject subject, Instant now) {
+        return statesByName.containsKey(state) && runtime.offer(instanceIn(state), new Invocation<>(subject, now))
+                instanceof Offered.Offer offer ? offer.acts() : List.of();
     }
 
     private static <T> FormsResult<T> malformed(String detail) {
