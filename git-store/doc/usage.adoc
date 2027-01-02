@@ -340,10 +340,10 @@ starts with a reserved key and a colon, such as `Actor:`. Check a message a user
 detail, which names the rule (xref:design.adoc#_message_rules[Design, GDR-STORE-13], _Message_).
 
 To put a file in the place of a directory, delete every file of the directory in the same draft write, or in an earlier
-one or an earlier save (`ReplacedDirectoryTest`). A draft write whose put leaves a file of the directory is the passed-on
-`CONFLICT`, `edits: a put replaces a file the write does not delete`, and so is a put below the path of a file the write
-does not delete. Nothing is written, and the draft stays as it is (`DroppedFileDraftTest`). Read the directory, and
-delete its files in the write that puts the file.
+one or an earlier save (`ReplacedDirectoryTest`). A draft write whose put leaves a file of the directory is the
+passed-on `CONFLICT`, `edits: a put replaces a file the write does not delete`, and so is a put below the path of a file
+the write does not delete. Nothing is written, and the draft stays as it is (`DroppedFileDraftTest`). Read the
+directory, and delete its files in the write that puts the file.
 
 The `SaveResult` is branched on with a `switch`:
 

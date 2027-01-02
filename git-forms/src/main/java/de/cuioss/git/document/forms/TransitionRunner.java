@@ -308,7 +308,8 @@ final class TransitionRunner {
      * changes the content of the document, by its edits or by changed content its save takes from the caller's draft,
      * whoever wrote it there ({@link TransitionContext#draftHoldsContent}). A state that offers no such transition
      * takes no changed content, and neither does the save of another transition of a finalized state that
-     * {@code save} reopens ({@link TransitionGuards#contentWaitsForReopening}). A call that saves no changed content needs no further right;
+     * {@code save} reopens ({@link TransitionGuards#contentWaitsForReopening}). A call that saves no changed content
+     * needs no further right;
      * its save then refuses an attempt that writes changed content after all, as a draft written since this check would
      * ({@link TransitionGuards#attempt}). The transition {@code save} itself, and a call whose own right is the right
      * of that transition, are covered by their own right.

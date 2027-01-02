@@ -483,9 +483,9 @@ class LostAnswerNumberingTest {
                     () -> "the repeat is performed: " + repeat.outcome() + " " + repeat.detail());
             assertAll(
                     () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, unfinished.outcome(), "before the version"),
-                    () -> assertEquals(detail, unfinished.detail(), "with the rule of the state"),
+                    () -> assertEquals(Optional.of(detail), unfinished.detail(), "with the rule of the state"),
                     () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, finished.outcome(), "and after it"),
-                    () -> assertEquals(detail, finished.detail(), "with the same rule"),
+                    () -> assertEquals(Optional.of(detail), finished.detail(), "with the same rule"),
                     () -> assertEquals(version, performed.version(), "the repeat answers the version of the entry"),
                     () -> assertEquals(published, tip(remote.repository()), "no call wrote a save commit"));
         }

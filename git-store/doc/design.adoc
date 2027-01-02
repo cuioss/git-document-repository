@@ -434,9 +434,9 @@ is `NotSaved`, `MALFORMED`, before anything is read or written. The detail names
 are in <<GDR-STORE-13>>, _Message_. The message the store composes for a version commit is not checked.
 
 *A file in the place of a directory.* A draft that deletes every file below a directory and puts a file at its path is
-saved as the file in the place of the directory. A put that leaves a file of the directory is refused by the draft write,
-before a save (<<GDR-STORE-2>>). The save checks every put of the draft and of the step once more against its base, where
-somebody may have added a file since (<<GDR-STORE-5>>).
+saved as the file in the place of the directory. A put that leaves a file of the directory is refused by the draft
+write, before a save (<<GDR-STORE-2>>). The save checks every put of the draft and of the step once more against its
+base, where somebody may have added a file since (<<GDR-STORE-5>>).
 
 *Draft tip.* The save reads the draft tip once; every attempt re-applies that commit. A draft written during the save
 is kept for the next save, not applied with this save's expected blob ids and message.
@@ -894,10 +894,10 @@ way the draft did not resolve:
 * a parent of the path is a file on the base the draft does not delete (the edit would make it a directory);
 * the path is a directory on the base holding a file the draft does not change (the edit would replace it).
 
-An addition below an existing directory is no overlap. A draft or a step that deletes every file of a directory and
-puts a file at its path resolves the second overlap: the save writes the file in the place of the directory, in one
-draft write, in two or over two saves, and the finalize carries it onto `main` (`ReplacedDirectoryTest`). A put in a
-draft that leaves a file of the directory is refused by the draft write already (<<GDR-STORE-2>>), so the save meets this
+An addition below an existing directory is no overlap. A draft or a step that deletes every file of a directory and puts
+a file at its path resolves the second overlap: the save writes the file in the place of the directory, in one draft
+write, in two or over two saves, and the finalize carries it onto `main` (`ReplacedDirectoryTest`). A put in a draft
+that leaves a file of the directory is refused by the draft write already (<<GDR-STORE-2>>), so the save meets this
 overlap for a file somebody else added below the directory, and for a put of a step. A directory at a path with the zero
 id is as expected, since the caller saw no file there; a file of it nobody deleted is the overlap above. The draft write
 with expected ids (<<GDR-STORE-27>>) takes it as absent only when the write itself puts a file there.

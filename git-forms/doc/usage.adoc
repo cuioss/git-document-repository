@@ -595,8 +595,9 @@ identity verification, and reopens the document also without a change of content
 verdicts are deleted and the list of the persons who saved is emptied. After a finalize that made no version the list
 and the requests for changes stay, and the approvals are deleted. A finalized state without the transition `save` takes
 no content. Another transition of a finalized state with it takes none either, and is performed without a change of
-content (`ReopeningTest#onlySaveChangesTheContent`, `#finalizedAgainWithoutAChange`). `complete` and `reopen` of a stage on a finalized document are `TRANSITION_REFUSED` (`stage: a finalized
-document is reopened by its first save`) until it was reopened (xref:design.adoc#GDR-FORMS-18[Design, GDR-FORMS-18]).
+content (`ReopeningTest#onlySaveChangesTheContent`, `#finalizedAgainWithoutAChange`). `complete` and `reopen` of a stage
+on a finalized document are `TRANSITION_REFUSED` (`stage: a finalized document is reopened by its first save`) until it
+was reopened (xref:design.adoc#GDR-FORMS-18[Design, GDR-FORMS-18]).
 
 *The reviewed revision.* A call that decides about what a reviewer saw names the revision the application showed:
 
@@ -1718,8 +1719,9 @@ written again after a save deleted it. Either way, read the draft before perform
      names the entry the first call created, with no second number (`LostAnswerNumberingTest`). Repeat the same
      transition: another one from the same state is `TRANSITION_REFUSED`. A file of the entry that somebody changed
      since, and that the repeat would write or delete, ends it as `CONFLICT`; an edit since the first call of a
-     `finalize` into a frozen state ends it as `DOCUMENT_FROZEN`. Repeat without that change, then edit the entry
-     under its number.
+     `finalize` into a frozen state ends it as `DOCUMENT_FROZEN`, and one into any other finalized state as
+     `TRANSITION_REFUSED`. Repeat without that change, then edit the entry under its number, in a finalized state by the
+     `save` that reopens it.
   ** For every other document a repeat of a transition that changes the state is `TRANSITION_REFUSED` when the first
      call was published: the document is in the `to` state. Read it, and save what the draft still holds with a
      transition of that state.

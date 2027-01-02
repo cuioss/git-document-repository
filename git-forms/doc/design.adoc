@@ -2059,13 +2059,13 @@ service. A user without the right is therefore never asked to verify their ident
   changes the content of the document in that state and that transition declares a right. When both rights are the
   same name, the check is asked once.
 
-A call of another transition or of a stage operation that changes the content in a state without the transition
-`save` ends as `TRANSITION_REFUSED` with the detail `content: the current state offers no save`, before a right is
-asked, before the verifier and before any write (`TransitionRunner.contentRight`). The transition `save`
-itself needs its own right only, with edits, with changed content from the draft and without either. In a finalized
-state the transition `save` reopens the document and saves the content of its call; another call that changes the
-content there is `TRANSITION_REFUSED` with the detail `content: a finalized document is reopened by its first save`, also
-before a right is asked (<<GDR-FORMS-18>>).
+A call of another transition or of a stage operation that changes the content in a state without the transition `save`
+ends as `TRANSITION_REFUSED` with the detail `content: the current state offers no save`, before a right is asked,
+before the verifier and before any write (`TransitionRunner.contentRight`). The transition `save` itself needs its own
+right only, with edits, with changed content from the draft and without either. In a finalized state the transition
+`save` reopens the document and saves the content of its call; another call that changes the content there is
+`TRANSITION_REFUSED` with the detail `content: a finalized document is reopened by its first save`, also before a right
+is asked (<<GDR-FORMS-18>>).
 
 A call changes the content when it carries edits of the caller, and when it carries none but would save changed
 content from the draft of the caller. A transition on `save` or `finalize`, `complete` and `reopen` save that draft
@@ -3923,20 +3923,19 @@ caller named, and the trailer of its commit says so.
 
 *No other transition changes the content.* Beside `save` a unit may declare further transitions of the finalized state,
 such as one on `finalize` into another finalized state or one back to editing. One on `save` or `finalize` takes no
-changed content, from the edits of the call, a binary or the draft of its caller: the call is `TRANSITION_REFUSED` with the detail
-`content: a finalized document is reopened by its first save`, before a right is asked and again on every attempt of the
-save, so a draft written during the call is refused too, and nothing is saved and no version created
+changed content, from the edits of the call, a binary or the draft of its caller: the call is `TRANSITION_REFUSED` with
+the detail `content: a finalized document is reopened by its first save`, before a right is asked and again on every
+attempt of the save, so a draft written during the call is refused too, and nothing is saved and no version created
 (`ReopeningTest#onlySaveChangesTheContent`, `#noOtherWayBackChangesTheContent`). Without changed content the transition
 is performed, and a finalize among them creates the next version (`ReopeningTest#finalizedAgainWithoutAChange`). One on
 `intermediate-save` writes the draft only and leaves the document as it is
-(`ReopeningTest#intermediateSaveKeepsTheDocument`). In a
-unit that calls the review, a finalize out of the finalized state is decided by the conditions of the review instead:
-changed content has no approvals (<<GDR-FORMS-20>>).
+(`ReopeningTest#intermediateSaveKeepsTheDocument`). In a unit that calls the review, a finalize out of the finalized
+state is decided by the conditions of the review instead: changed content has no approvals (<<GDR-FORMS-20>>).
 
 Tests: `ReopeningTest`: the first save of an approved document, its commit and the version `v2` of the next finalize; a
 reopening without a change; no reopening in a state that is not finalized or is frozen; a stage operation before and
-after the reopening; the other transitions of a finalized state with and without changed content. `ReviewTest#reopenedBySave` for the approvals of the next version, `DocumentUnitsTest` for the
-refusals of the unit.
+after the reopening; the other transitions of a finalized state with and without changed content.
+`ReviewTest#reopenedBySave` for the approvals of the next version, `DocumentUnitsTest` for the refusals of the unit.
 
 [#GDR-FORMS-19]
 == GDR-FORMS-19: Reviewed Revision
