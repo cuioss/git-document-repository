@@ -1115,7 +1115,7 @@ class DocumentTransitionsTest {
 
             assertAll(
                     () -> assertEquals(new DocumentTransitions.Result.NotPerformed(
-                            new FormsResult.PassedOn(StoreOutcome.MALFORMED), fragment + ": not a regular file"),
+                                    new FormsResult.PassedOn(StoreOutcome.MALFORMED), fragment + ": not a regular file"),
                             refused, "refused as the check of the output refuses it"),
                     () -> assertNull(untouched, "nothing committed"),
                     () -> assertInstanceOf(DocumentTransitions.Result.Performed.class, repaired,

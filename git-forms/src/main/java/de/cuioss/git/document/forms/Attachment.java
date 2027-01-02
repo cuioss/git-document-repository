@@ -216,7 +216,7 @@ public record Attachment(String id, String name, String mediaType, long size) {
     private static boolean isText(String text) {
         return !text.isEmpty() && text.codePointCount(0, text.length()) <= MAX_NAME_LENGTH
                 && text.codePoints().noneMatch(codePoint -> Character.isISOControl(codePoint)
-                        || Character.getType(codePoint) == Character.SURROGATE);
+                || Character.getType(codePoint) == Character.SURROGATE);
     }
 
     /**

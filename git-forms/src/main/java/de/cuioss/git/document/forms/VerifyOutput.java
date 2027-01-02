@@ -282,7 +282,7 @@ public final class VerifyOutput {
     private static boolean isEscaped(int codePoint) {
         return switch (Character.getType(codePoint)) {
             case Character.CONTROL, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR, Character.FORMAT,
-                 Character.SURROGATE -> true;
+                Character.SURROGATE -> true;
             default -> false;
         };
     }
