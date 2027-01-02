@@ -32,6 +32,7 @@ import static de.cuioss.git.document.forms.IntegrityFixtures.THIRD;
 import static de.cuioss.git.document.forms.IntegrityFixtures.perform;
 import static de.cuioss.git.document.forms.IntegrityFixtures.performed;
 import static de.cuioss.git.document.forms.IntegrityFixtures.refused;
+import static de.cuioss.git.document.forms.IntegrityFixtures.savedSummary;
 import static de.cuioss.git.document.forms.IntegrityFixtures.submitted;
 import static de.cuioss.git.document.forms.IntegrityFixtures.summary;
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -65,6 +66,7 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.TestLoggerFactory;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
@@ -83,6 +85,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * <p>
  * The outcomes and their details are the contract and kept as literals; ULIDs are generated.
  */
+@EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
 @DisplayName("DocumentTransitions, the review (GDR-FORMS-20)")
 class ReviewTest {
@@ -252,13 +255,14 @@ class ReviewTest {
                 performed(act(fixture, REVIEWER, key, "approve"));
             }
             var approved = revision(fixture, saved);
-            var fragment = bytes("A summary.\n");
+            var fragment = bytes(savedSummary(remote, renamed));
+            var ofMode = bytes(savedSummary(remote, mode));
             performed(fixture.perform(AUTHOR, ATTESTATION, saved, "save", List.of(summary(saved, "Changed.\n"))));
             performed(fixture.perform(AUTHOR, ATTESTATION, renamed, "save", List.of(
                     new GitTreeEdit.Delete(directory(renamed) + "narrative/summary.adoc"),
                     new GitTreeEdit.Put(directory(renamed) + "narrative/renamed.adoc", fragment))));
             performed(fixture.perform(AUTHOR, ATTESTATION, mode, "save", List.of(new GitTreeEdit.Put(
-                    directory(mode) + "narrative/summary.adoc", fragment, GitTreeEdit.Mode.EXECUTABLE_FILE))));
+                    directory(mode) + "narrative/summary.adoc", ofMode, GitTreeEdit.Mode.EXECUTABLE_FILE))));
 
             var named = perform(fixture, AUTHOR, saved, "finalize", on(approved));
 
@@ -280,8 +284,9 @@ class ReviewTest {
             submitted(fixture, key);
             performed(act(fixture, REVIEWER, key, "approve"));
             var approved = revision(fixture, key);
+            var summary = savedSummary(remote, key);
             performed(fixture.perform(REVIEWER, ATTESTATION, key, "save", List.of(summary(key, "Changed.\n"))));
-            performed(fixture.perform(THIRD, ATTESTATION, key, "save", List.of(summary(key, "A summary.\n"))));
+            performed(fixture.perform(THIRD, ATTESTATION, key, "save", List.of(summary(key, summary))));
 
             var finalized = act(fixture, AUTHOR, key, "finalize");
             var again = act(fixture, REVIEWER, key, "approve");

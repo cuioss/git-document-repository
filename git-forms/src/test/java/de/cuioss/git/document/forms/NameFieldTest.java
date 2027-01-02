@@ -37,6 +37,7 @@ import de.cuioss.git.document.store.IndexContributor;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * The keyword, the schema texts and the details of a refusal are the specified vocabulary and kept as literals; the
  * name of a document is generated, being a value the library only carries.
  */
+@EnableGeneratorController
 @DisplayName("The name field of a kind (GDR-FORMS-14)")
 class NameFieldTest {
 

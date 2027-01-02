@@ -44,9 +44,7 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreRepository;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.tools.logging.CuiLogger;
-import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
@@ -247,8 +245,7 @@ public final class KindConfiguration {
     /**
      * Loads the kinds of documents from the file {@value #FILE} at the root of a commit of a configuration repository.
      * The revision is resolved with {@link RepositoryReader#snapshot(Repository, String)} of {@code git-core}, and the
-     * blob is read through the repository's JGit {@link ObjectReader}, only after its size, from
-     * {@link ObjectLoader#getSize()}, is found to be at most {@value #MAX_FILE_BYTES} bytes.
+     * blob is read with {@link RepositoryReader#readBlob}, which refuses one larger than {@value #MAX_FILE_BYTES} bytes.
      *
      * @param repository   the configuration repository
      * @param revision     a reference, by its short or full name, or a full commit id
@@ -276,19 +273,16 @@ public final class KindConfiguration {
         if (file.isEmpty()) {
             return malformed("missing file");
         }
-        byte[] content;
+        Optional<byte[]> content;
         try (ObjectReader reader = repository.newObjectReader()) {
-            ObjectLoader loader = reader.open(ObjectId.fromString(file.get().blobId()), Constants.OBJ_BLOB);
-            // JGit 8.0.0 ObjectLoader.getBytes(int) refuses only a large object above the limit and returns a cached
-            // one whole, so the size is checked first.
-            if (loader.getSize() > MAX_FILE_BYTES) {
-                return malformed(TOO_LARGE);
-            }
-            content = loader.getBytes(MAX_FILE_BYTES);
+            content = RepositoryReader.readBlob(reader, ObjectId.fromString(file.get().blobId()), MAX_FILE_BYTES);
         } catch (IOException e) {
             return failed(e);
         }
-        return load(content, registered(repositories), "commit " + commit.commitId());
+        if (content.isEmpty()) {
+            return malformed(TOO_LARGE);
+        }
+        return load(content.get(), registered(repositories), "commit " + commit.commitId());
     }
 
     /**

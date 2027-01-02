@@ -130,12 +130,15 @@ public final class Deadlines {
      *         outcome of a history that cannot be read passed on; the detail names the key and the problem, never a
      *         value. The first such failure ends the whole listing: one unreadable document yields no partial list,
      *         so a caller never takes an incomplete listing for a complete one
-     * @throws NullPointerException if an argument is {@code null}
+     * @throws NullPointerException     if an argument is {@code null}
+     * @throws IllegalArgumentException if the index was opened without the collection of the kind, whose documents it
+     *                                  would not list; the message names the rule only
      */
     public FormsResult<List<Tracked>> statuses(StoreIndex<DocumentEntry> index, Repository clone, Instant at) {
         Objects.requireNonNull(index, "index");
         Objects.requireNonNull(clone, "clone");
         Objects.requireNonNull(at, "at");
+        DocumentIndex.requireIndexed(index, List.of(collection));
         CloneReader files = new CloneReader(clone);
         List<Tracked> tracked = new ArrayList<>();
         // the rule and the order of the search: an index that is not known to be current answers nothing
@@ -451,6 +454,17 @@ public final class Deadlines {
             Objects.requireNonNull(deadline, "deadline");
             Objects.requireNonNull(due, "due");
             Objects.requireNonNull(status, "status");
+        }
+
+        /**
+         * Returns a text form without the due instant, which for a deadline of a field is a value of the document.
+         *
+         * @return the record name with the key, the state, the rule of the deadline and the status
+         */
+        @Override
+        public String toString() {
+            return "Tracked[key=" + key + ", state=" + state + ", rule="
+                    + deadline.rule().getClass().getSimpleName() + ", status=" + status + "]";
         }
     }
 }

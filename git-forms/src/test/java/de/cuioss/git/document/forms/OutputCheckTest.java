@@ -34,6 +34,7 @@ import java.util.TreeMap;
 
 
 import de.cuioss.git.document.core.GitOutcome;
+import de.cuioss.git.document.core.GitResult;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.InMemory;
@@ -43,6 +44,7 @@ import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.dircache.DirCache;
 import org.eclipse.jgit.dircache.DirCacheBuilder;
 import org.eclipse.jgit.dircache.DirCacheEntry;
+import org.eclipse.jgit.errors.MissingObjectException;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
@@ -150,6 +152,12 @@ class OutputCheckTest {
     /** As {@link #commit(Repository, Map)}, the named paths committed as symbolic links. */
     static ObjectId commit(Repository repository, Map<String, byte[]> files, Set<String> links)
             throws IOException {
+        return commit(repository, files, links, Map.of());
+    }
+
+    /** As {@link #commit(Repository, Map, Set)}, with further paths that name a blob by its id, written or not. */
+    private static ObjectId commit(Repository repository, Map<String, byte[]> files, Set<String> links,
+            Map<String, ObjectId> named) throws IOException {
         try (ObjectInserter inserter = repository.newObjectInserter()) {
             DirCache index = DirCache.newInCore();
             DirCacheBuilder builder = index.builder();
@@ -159,6 +167,12 @@ class OutputCheckTest {
                 entry.setObjectId(inserter.insert(Constants.OBJ_BLOB, file.getValue()));
                 builder.add(entry);
             }
+            named.forEach((path, blob) -> {
+                var entry = new DirCacheEntry(path);
+                entry.setFileMode(FileMode.REGULAR_FILE);
+                entry.setObjectId(blob);
+                builder.add(entry);
+            });
             builder.finish();
             var commit = new CommitBuilder();
             var ident = new PersonIdent("test", "");
@@ -252,7 +266,7 @@ class OutputCheckTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-4: a numbered kind with a template checks <collection>/<number>.adoc, not the counter")
+    @DisplayName("GDR-FORMS-4: a numbered kind with a template checks <collection>/<number>/report.adoc, not the counter")
     void numberedWithTemplate(@InMemory Repository repository) throws Exception {
         var codec = new YamlDocumentCodec(schema());
         var title = word();
@@ -325,6 +339,36 @@ class OutputCheckTest {
 
         assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
                 document.directory() + "narrative/summary.adoc: not UTF-8")), result, "the fragment");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-4: a committed file above 16 MiB is MALFORMED, naming the path and the bound")
+    void committedFileTooLarge(@InMemory Repository repository) throws Exception {
+        var document = Document.generate();
+        var fragment = document.directory() + "narrative/summary.adoc";
+        Map<String, byte[]> files = new TreeMap<>(document.files(document.output()));
+        files.put(fragment, new byte[OutputCheck.MAX_FILE_BYTES + 1]);
+        commit(repository, files);
+
+        var result = check(perDocument()).check(repository, BRANCH);
+
+        assertEquals(FormsResult.passOn(StoreResult.of(StoreOutcome.MALFORMED,
+                fragment + ": too large, more than " + OutputCheck.MAX_FILE_BYTES + " bytes")), result, "refused");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-4: a fragment whose blob the repository lacks is FAILED, naming the class of the exception")
+    void missingBlob(@InMemory Repository repository) throws Exception {
+        var document = Document.generate();
+        Map<String, byte[]> files = new TreeMap<>(document.files(document.output()));
+        files.remove(document.directory() + "narrative/summary.adoc");
+        commit(repository, files, Set.of(), Map.of(document.directory() + "narrative/summary.adoc",
+                ObjectId.fromString("1".repeat(Constants.OBJECT_ID_STRING_LENGTH))));
+
+        var result = check(perDocument()).check(repository, BRANCH);
+
+        assertEquals(FormsResult.passOn(StoreResult.passOn(GitResult.of(GitOutcome.FAILED,
+                "read: " + MissingObjectException.class.getName()))), result, "no mismatch and no exception");
     }
 
     @Test

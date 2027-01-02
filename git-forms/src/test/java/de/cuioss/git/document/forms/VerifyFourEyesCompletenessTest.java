@@ -59,6 +59,7 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.eclipse.jgit.api.Git;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,7 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>
  * The options, the lines and the exit codes are the contract and kept as literals; ULIDs are generated.
  */
+@EnableGeneratorController
 @DisplayName("VerifyFourEyes says what it checked and by which signatures (GDR-FORMS-20)")
 class VerifyFourEyesCompletenessTest {
 

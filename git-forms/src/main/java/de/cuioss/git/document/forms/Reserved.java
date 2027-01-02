@@ -19,6 +19,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 
 
 import org.jspecify.annotations.Nullable;
@@ -56,6 +57,8 @@ final class Reserved {
 
     /** The key of the attached files in the block of {@value DocumentLayout#DOCUMENT_FILE}. */
     static final String FILES_KEY = "files";
+
+    private static final String NO_MAPPING = ": no mapping";
 
     private Reserved() {
     }
@@ -108,6 +111,22 @@ final class Reserved {
             held.forEach((id, entry) -> files.put((String) id, entry));
         }
         return files;
+    }
+
+    /**
+     * The problem of a file whose block, or whose attached files in it, are no mapping: {@link #block} and
+     * {@link #files} read nothing of what is there. Attached files of {@code null} hold nothing and are no problem.
+     *
+     * @param data the decoded file
+     * @return the problem, naming the key and never a value, or empty
+     */
+    static Optional<String> noMappingOfFiles(Map<?, ?> data) {
+        if (data.containsKey(KEY) && !(data.get(KEY) instanceof Map<?, ?>)) {
+            return Optional.of(KEY + NO_MAPPING);
+        }
+        @Nullable Object files = get(data, FILES_KEY);
+        return files == null || files instanceof Map<?, ?> ? Optional.empty()
+                : Optional.of(KEY + "." + FILES_KEY + NO_MAPPING);
     }
 
     /**

@@ -39,9 +39,7 @@ import de.cuioss.git.document.core.RepositoryReader.Snapshot;
 import de.cuioss.git.document.core.RepositoryReader.SnapshotFile;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
-import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.Repository;
 import org.jspecify.annotations.Nullable;
@@ -519,12 +517,12 @@ public final class OutputCheck {
                 return Optional.empty();
             }
             try {
-                ObjectLoader loader = reader.open(ObjectId.fromString(blobId), Constants.OBJ_BLOB);
-                // JGit 8.0.0 ObjectLoader.getBytes(int) returns a cached object whole, so the size is checked first.
-                if (loader.getSize() > MAX_FILE_BYTES) {
+                Optional<byte[]> content = RepositoryReader.readBlob(reader, ObjectId.fromString(blobId),
+                        MAX_FILE_BYTES);
+                if (content.isEmpty()) {
                     throw new Unreadable(path, tooLarge());
                 }
-                return Optional.of(loader.getBytes(MAX_FILE_BYTES));
+                return content;
             } catch (IOException e) {
                 throw new ReadFailure(e);
             }

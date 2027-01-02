@@ -48,6 +48,7 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -63,6 +64,7 @@ import org.junit.jupiter.api.io.TempDir;
  * The units, the rules, the rights, the outcomes and the details are the contract and kept as literals; ULIDs are
  * generated.
  */
+@EnableGeneratorController
 @DisplayName("The act save of a state (GDR-FORMS-5, ADR-0019)")
 class ActSaveTest {
 
@@ -339,7 +341,8 @@ class ActSaveTest {
 
         private static void seed(LocalRemote remote, DocumentKey key, String state) {
             commit(remote.repository(), StoreReferences.target(key),
-                    stored(directory(key) + DocumentLayout.DOCUMENT_FILE, "First", "owner", state), seedMain(remote));
+                    stored(directory(key) + DocumentLayout.DOCUMENT_FILE, UserTexts.titles().next(), "owner", state),
+                    seedMain(remote));
         }
 
         private static List<GitTreeEdit> retitled(DocumentKey key) {
@@ -421,6 +424,7 @@ class ActSaveTest {
             var key = document();
             seed(remote, key, "held");
             var seeded = tip(remote.repository(), StoreReferences.target(key));
+            var seededTitle = title(remote, key);
             var check = new Recording(Map.of());
             try (var fixture = open(remote, check)) {
                 var withEdits = fixture.perform(AUTHOR, ATTESTATION, key, "release", retitled(key));
@@ -441,7 +445,7 @@ class ActSaveTest {
                         () -> assertTrue(discarded.isOk(), "the draft is discarded"),
                         () -> assertEquals(FormsOutcome.OK, without.outcome(),
                                 () -> "without changed content: " + without.detail()),
-                        () -> assertEquals("First", title(remote, key), "the content as it was"),
+                        () -> assertEquals(seededTitle, title(remote, key), "the content as it was"),
                         () -> assertEquals("review", DocumentTransitionsTest.state(remote.repository(),
                                         StoreReferences.target(key), directory(key) + DocumentLayout.DOCUMENT_FILE),
                                 "the state entered"));

@@ -169,9 +169,7 @@ class DeadlinesTest {
             assertAll(
                     () -> assertEquals(Optional.of(dueAt), due(rule, T, dueAt), "due at T + 14 days"),
                     () -> assertEquals(Optional.of(dueAt), due(rule, T, dueAt.minusMillis(1)),
-                            "the due instant does not depend on the instant asked about"),
-                    () -> assertTrue(dueAt.minusMillis(1).isBefore(dueAt),
-                            "one millisecond before, the due instant lies after the instant, so it is not listed"));
+                            "the due instant does not depend on the instant asked about"));
         }
 
         @Test
@@ -500,6 +498,38 @@ class DeadlinesTest {
                             "due from the commit that entered the state, over the version that cannot be read");
                 }
             }
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: a tracked deadline prints its key, state, rule and status, not its due instant")
+    void trackedPrintsNoValue() {
+        var key = document();
+        var deadline = workflow().stages().deadlines("review").getFirst();
+
+        var printed = new Deadlines.Tracked(key, "review", deadline, T, Deadlines.Status.OPEN).toString();
+
+        assertEquals("Tracked[key=" + key + ", state=review, rule=Within, status=OPEN]", printed,
+                "the due instant may be a value of the document");
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-6: statuses over an index opened without the collection of the kind is refused, never an empty list")
+    void indexWithoutTheCollection(@Remote LocalRemote remote) {
+        DocumentTransitionsTest.seedMain(remote);
+        var definition = definition();
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, definition,
+                     new DocumentTransitionsTest.TestSigning(Integer.MAX_VALUE));
+             StoreIndex<DocumentEntry> index = value(StoreIndex.open(fixture.writer(), Map.of(
+                     value(DocumentCollection.of("others", DocumentCollection.Kind.PER_DOCUMENT)),
+                     DocumentIndex.contributor(definition))))) {
+            var deadlines = new Deadlines(definition);
+            var clone = fixture.bareClone();
+
+            var thrown = assertThrows(IllegalArgumentException.class, () -> deadlines.statuses(index, clone, T),
+                    "the index knows nothing of the kind");
+
+            assertEquals("index: opened without a collection of the kinds", thrown.getMessage(), "the rule only");
         }
     }
 

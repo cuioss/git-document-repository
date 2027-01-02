@@ -32,6 +32,7 @@ import static de.cuioss.git.document.forms.IntegrityFixtures.WORKFLOW;
 import static de.cuioss.git.document.forms.IntegrityFixtures.perform;
 import static de.cuioss.git.document.forms.IntegrityFixtures.performed;
 import static de.cuioss.git.document.forms.IntegrityFixtures.refused;
+import static de.cuioss.git.document.forms.IntegrityFixtures.savedSummary;
 import static de.cuioss.git.document.forms.IntegrityFixtures.submitted;
 import static de.cuioss.git.document.forms.IntegrityFixtures.summary;
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -59,6 +60,7 @@ import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import de.cuioss.test.juli.TestLogLevel;
 import de.cuioss.test.juli.junit5.EnableTestLogger;
 import org.eclipse.jgit.lib.ObjectId;
@@ -73,6 +75,7 @@ import org.junit.jupiter.api.io.TempDir;
  * when the call saves content of its own, and when the commit it names in addition is none of the history of the tip
  * or holds another revision.
  */
+@EnableGeneratorController
 @EnableTestLogger(rootLevel = TestLogLevel.DEBUG)
 @DisplayName("DocumentTransitions, a named revision (GDR-FORMS-19)")
 class NamedRevisionTest {
@@ -111,11 +114,12 @@ class NamedRevisionTest {
             var absent = fixture.transitions().revision(key);
             var seen = submitted(fixture, key);
             var first = revision(fixture, key);
+            var summary = savedSummary(remote, key);
             performed(perform(fixture, AUTHOR, key, "rework"));
             var moved = revision(fixture, key);
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, "Changed.\n"))));
             var changed = revision(fixture, key);
-            performed(fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, "A summary.\n"))));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, summary))));
             var restored = revision(fixture, key);
 
             assertAll(

@@ -48,9 +48,9 @@ class AttachmentTest {
 
     private static final String PDF = "application/pdf";
 
-    private static final String NAME = "name: not 1 to 255 characters without a control character";
+    private static final String NAME = "name: not 1 to 255 characters without a control character or an unpaired surrogate";
 
-    private static final String MEDIA_TYPE = "mediaType: not 1 to 255 characters without a control character";
+    private static final String MEDIA_TYPE = "mediaType: not 1 to 255 characters without a control character or an unpaired surrogate";
 
     /** One code point outside the basic plane, two chars. */
     private static final String SUPPLEMENTARY = new String(Character.toChars(0x1F4CE));
@@ -94,7 +94,7 @@ class AttachmentTest {
     }
 
     @Test
-    @DisplayName("GDR-FORMS-3: a display name is free text of 1 to 255 characters without a control character")
+    @DisplayName("GDR-FORMS-3: a display name is free text of 1 to 255 characters without a control character or an unpaired surrogate")
     void freeTextName() {
         var id = Ulid.next();
         var free = "Angebot (final) – Müller & Söhne / 2026: \"v2\" *?<>|\\.pdf";
@@ -120,6 +120,9 @@ class AttachmentTest {
                 Arguments.of("a line feed in the name", id, "a\nb.pdf", PDF, 1L, NAME),
                 Arguments.of("a NUL in the name", id, "a\u0000.pdf", PDF, 1L, NAME),
                 Arguments.of("a C1 control character in the name", id, "a\u0085.pdf", PDF, 1L, NAME),
+                Arguments.of("a high surrogate alone in the name", id, "a\uD83D.pdf", PDF, 1L, NAME),
+                Arguments.of("a low surrogate alone in the name", id, "a\uDCCE.pdf", PDF, 1L, NAME),
+                Arguments.of("a surrogate alone in the media type", id, "a.pdf", "text/\uD800", 1L, MEDIA_TYPE),
                 Arguments.of("an empty media type", id, "a.pdf", "", 1L, MEDIA_TYPE),
                 Arguments.of("a media type of 256 characters", id, "a.pdf", "a".repeat(256), 1L, MEDIA_TYPE),
                 Arguments.of("a tab in the media type", id, "a.pdf", "text/\tplain", 1L, MEDIA_TYPE),
@@ -181,7 +184,8 @@ class AttachmentTest {
                 Arguments.of("a size that is a text", Map.of(id, entry("a.pdf", PDF, "1"))),
                 Arguments.of("a size that is a fraction", Map.of(id, entry("a.pdf", PDF, 1.5))),
                 Arguments.of("a negative size", Map.of(id, entry("a.pdf", PDF, -1))),
-                Arguments.of("a name with a control character", Map.of(id, entry("a\nb", PDF, 1))));
+                Arguments.of("a name with a control character", Map.of(id, entry("a\nb", PDF, 1))),
+                Arguments.of("a name with an unpaired surrogate", Map.of(id, entry("a\uD800", PDF, 1))));
     }
 
     @ParameterizedTest(name = "GDR-FORMS-3: {0} is INVALID and names no value")

@@ -53,6 +53,7 @@ import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -67,6 +68,7 @@ import org.junit.jupiter.params.provider.EnumSource;
  * <p>
  * The workflows, the trailer and the details are the contract and kept as literals; ULIDs are generated.
  */
+@EnableGeneratorController
 @DisplayName("DocumentTransitions, reopening by save (GDR-FORMS-18)")
 class ReopeningTest {
 

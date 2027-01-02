@@ -79,7 +79,10 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[GDR-FORMS-2].
 * The data file must hold no state: a file that holds one under the reserved key must be refused as malformed
   wherever the state of the document is read.
 * A file of any type must be attachable to a document or entry. Its path must hold no name a user chose; its display
-  name, media type and size must be data of the document.
+  name, media type and size must be data of the document. A display name or media type with a control character
+  or an unpaired surrogate must be refused.
+* Attaching and detaching must refuse a draft whose reserved block or list of files is no mapping, and never replace
+  what stands there. A list of files that is null holds nothing and must count as none.
 * An attached file must be bounded by the store's limit for binary content, which a kind may lower and never raise,
   checked before the content is read (xref:git-store.adoc#GDR-STORE-27[GDR-STORE-27]). It must never be transformed,
   never merged by content and never held in memory.
@@ -99,7 +102,9 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[GDR-FORMS-3].
 * A check must report whether a committed output matches its data and its status and run from CI without the
   application.
 * The check must find every output of the commit, also one whose data file is missing or a link, and must
-  report data, a part or a fragment that is a link and never read it as absent. It must tell how many outputs it
+  report data, a part or a fragment that is a link and never read it as absent. A save that generates an output must
+  refuse a linked part or fragment as the check does, with nothing committed. A file the save writes itself must
+  replace a link by a regular file. The check must tell how many outputs it
   checked, and a run that checked none must not end as a passed check.
 * The check must read a workflow unit that holds clauses of the application (<<GDR-FORMS-1>>): the caller must be
   able to declare each such clause for a run, and a clause nobody declared must still refuse the unit.
@@ -222,7 +227,7 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-5[GDR-FORMS-5].
   days, which are counted from the start of that day in UTC. It must be a property, at any depth, and no item of a
   list. Every other combination must be refused as malformed when the kind is loaded.
 * A deadline may name a data field that ends it (`met-by`): once the document holds a value there, the deadline is
-  met.
+  met. Every value but `null` and an empty text must count.
 * The library must list documents with a deadline due at or before an instant, computed from the index and each
   document's state history. The time a document entered its state must be read from the history of its status
   (<<GDR-FORMS-3>>), so a save of content alone must not move it.
@@ -337,14 +342,16 @@ owner's decisions D6 and D7 of 2026-12-08, the owner's answer of 2026-12-08 on t
   be the one the status of the document names (<<GDR-FORMS-3>>).
 * The name must be the value of the property the kind's schema marks with `gdr-title`. A kind without that mark has no
   name.
-* The entry must replace the entry types of the deadlines and the stages (<<GDR-FORMS-5>>, <<GDR-FORMS-6>>).
+* The entry must hold what the stages and the deadlines need, so that neither keeps an entry of its own
+  (<<GDR-FORMS-5>>, <<GDR-FORMS-6>>).
 * The document search must be a `Finder` over the query record `DocumentQuery`
   (xref:git-store.adoc#GDR-STORE-22[GDR-STORE-22]).
 * `DocumentQuery` must offer tag criteria and criteria on the entry's fields. Tag criteria follow
   xref:git-store.adoc#GDR-STORE-23[GDR-STORE-23].
-* The search must find the documents with a deadline due at or before an instant, and replace `Deadlines.due`.
+* The search must find the documents with a deadline due at or before an instant.
 * Each match must carry the document's key with its library index entry.
-* A search must answer from an index known to be current, and otherwise answer unavailable.
+* A search must answer from an index known to be current, and otherwise answer unavailable. The search and the
+  status of the deadlines (<<GDR-FORMS-6>>) must refuse an index opened without the collection of a kind asked about.
 * A match of a search for due deadlines must also name each due deadline and its due instant. Such matches must be
   ordered by their earliest due instant, then key.
 * A search that meets a document it cannot decode must fail as a whole with `MALFORMED`, never return a partial list.
