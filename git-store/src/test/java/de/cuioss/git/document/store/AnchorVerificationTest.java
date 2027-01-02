@@ -1140,11 +1140,11 @@ class AnchorVerificationTest {
             EasyMock.replay(references);
             try (var repository = new InMemoryRepository(new DfsRepositoryDescription(word())) {
 
-                @Override
-                public RefDatabase getRefDatabase() {
-                    return references;
-                }
-            }) {
+                     @Override
+                     public RefDatabase getRefDatabase() {
+                         return references;
+                     }
+                 }) {
                 var report = value(AnchorVerification.verifyAnchors(repository,
                         SignedAnchorProvider.verifier(anchorSigners())));
 

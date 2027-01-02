@@ -606,7 +606,7 @@ class AnchorNotesTest {
             assertAll(
                     () -> assertNotNull(foreignTip[0], "the tip moved while the note was written"),
                     () -> assertEquals(new StoreWriter.Anchoring(List.of(), List.of(version.name()),
-                            "INCOMPLETE: " + fixture.notesRef() + ": " + AnchorNotes.TIP_MOVED), moved,
+                                    "INCOMPLETE: " + fixture.notesRef() + ": " + AnchorNotes.TIP_MOVED), moved,
                             "the due check ends"),
                     () -> assertEquals(pushes, notePushes(fixture).size(), "no note is pushed"),
                     () -> assertEquals(basis, tip(repository, fixture.notesRef()), "the remote keeps its chain"),

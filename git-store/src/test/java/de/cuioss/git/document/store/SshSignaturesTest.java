@@ -295,8 +295,8 @@ class SshSignaturesTest {
             return switch (SshSignatures.decode(armored)) {
                 case SshSignatures.Decoding.Malformed(String reason) -> reason;
                 case SshSignatures.DecodedSignature decoded ->
-                        SshSignatures.verify(decoded, SshSignatures.NAMESPACE_GIT, message) ? "verifies"
-                                : "does not verify";
+                    SshSignatures.verify(decoded, SshSignatures.NAMESPACE_GIT, message) ? "verifies"
+                            : "does not verify";
             };
         }
 
