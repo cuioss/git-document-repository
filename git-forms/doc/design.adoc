@@ -1900,8 +1900,8 @@ passes the blob id the user loaded it at as its expected blob id; the call is th
 onto the branch when the file changed meanwhile. The draft of the caller keeps the edits of the call, as after every
 save that did not succeed (`LoadedFileEditTest#withTheLoadedBlobId`).
 
-The store compares an expected blob id only at a path the draft changed
-(xref:../../git-store/doc/design.adoc#GDR-STORE-3[design of GDR-STORE-3]), and a transition that moves the state
+The store compares an expected blob id only at a path the save writes
+(xref:../../git-store/doc/design.adoc#GDR-STORE-5[design of GDR-STORE-5]), and a transition that moves the state
 changes the status and not `document.yaml`. So the step compares the expected blob id of `document.yaml` itself
 (`ExpectedDocument`), on every attempt, with the file on the attempt's tip, for a transition that moves the state,
 with or without a draft: a call that names the blob id its user loaded is `Conflicting` at that path when the file
@@ -4454,8 +4454,10 @@ the file back through `StoreWriter.draft`, or discards the draft.
 
 *Limits.*
 
-* A save an application makes through `StoreWriter` directly runs no step of `git-forms` and is not checked. A file it
-  puts on the working branch of a document reaches `main` with the finalize of that document.
+* A save an application makes through `StoreWriter` directly runs no step of `git-forms` and is not checked. A file of
+  the document it puts on the working branch reaches `main` with the finalize of that document, one below the reserved
+  directory included; a file outside the document refuses that finalize
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-6[design of GDR-STORE-6]).
 * The check of a draft before a write and the write itself are two steps. A file written into the same draft in between
   is refused by the attempt of a save. `Attachments.attach` and `detach` and an `intermediate-save` write the draft of
   the clone only: they can succeed onto such a draft, and the next save refuses it.

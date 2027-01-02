@@ -50,7 +50,8 @@ import org.jspecify.annotations.Nullable;
  * {@value #IDENTITY_VERIFICATION}, {@value #SOURCE_COMMIT}), each compared without regard to case. The trailer of an
  * operation ({@link Attestation#operation(Attestation, Trailer)}) carries one of the keys {@value #TRANSITION} and
  * {@value #STAGE}, spelled so, and a value that is not blank and keeps the rules of a value. A caller's commit message
- * has no line that starts with {@code ---} ({@link #checkMessage}). Every detail names the position and the rule,
+ * has no line that starts with {@code ---}, no control character but line breaks and tabs, no scissors line of Git and
+ * no line in the form of a reserved trailer ({@link #checkMessage}). Every detail names the position and the rule,
  * never a key, a value or a message (GDR-NFR-3).
  */
 final class IdentityTrailers {
@@ -94,8 +95,26 @@ final class IdentityTrailers {
      */
     static final String MESSAGE_DIVIDER = "message: a line starts with ---";
 
+    /** The detail of a caller's commit message with a control character other than a line break and a tab. */
+    static final String MESSAGE_CONTROL = "message: a control character";
+
+    /** The detail of a caller's commit message with the scissors line of Git. */
+    static final String MESSAGE_SCISSORS = "message: a scissors line";
+
+    /** The detail of a caller's commit message with a line in the form of a trailer the store reserves. */
+    static final String MESSAGE_RESERVED = "message: a line has the form of a reserved trailer";
+
     /** The start of a line that {@code git interpret-trailers} reads as the end of the message, {@code ---}. */
     private static final String DIVIDER = "---";
+
+    /**
+     * The cut line of Git 2.56.1 ({@code wt-status.c}, {@code cut_line}), which {@code git commit --cleanup=scissors}
+     * writes behind the comment character; Git reads nothing from that line on, the trailers included.
+     */
+    private static final String SCISSORS = "------------------------ >8 ------------------------";
+
+    /** The ends of the lines of a message, for Git and for a reader that follows Unicode. */
+    private static final Pattern LINE_ENDS = Pattern.compile("\\r\\n|[\\r\\n\\u2028\\u2029]");
 
     /** U+2028 LINE SEPARATOR, which ends a line for a reader that follows Unicode. */
     private static final char LINE_SEPARATOR = 0x2028;
@@ -438,23 +457,60 @@ final class IdentityTrailers {
     }
 
     /**
-     * Checks a caller's commit message: no line of it may start with {@code ---}, which {@code git interpret-trailers}
-     * reads as the end of the message, so the trailers the store appends would not be read as trailers. The message the
-     * store composes for a version commit is not checked.
+     * Checks that a caller's commit message neither hides nor imitates the trailers the store appends:
+     * <ul>
+     * <li>it holds no control character ({@link Character#isISOControl(char)}) but line breaks and tabs: Git ends a
+     * message at a NUL character;</li>
+     * <li>no line of it starts with {@code ---}, which {@code git interpret-trailers} reads as the end of the
+     * message;</li>
+     * <li>no line of it holds the scissors line of Git ({@code ------------------------ >8 ------------------------}),
+     * behind whichever comment character: Git reads nothing from that line on;</li>
+     * <li>no line of it has the form of a trailer the store reserves ({@link #isReserved}): the key in any case, white
+     * space or none, and a colon.</li>
+     * </ul>
+     * A line ends at a line feed, a carriage return, U+2028 or U+2029. The message the store composes for a version
+     * commit is not checked.
      *
      * @param message the caller's commit message
      * @return {@link StoreOutcome#OK} with the message, or {@link StoreOutcome#MALFORMED} with the detail
-     *         {@value #MESSAGE_DIVIDER}; the detail never carries the message
+     *         {@value #MESSAGE_CONTROL}, {@value #MESSAGE_DIVIDER}, {@value #MESSAGE_SCISSORS} or
+     *         {@value #MESSAGE_RESERVED}; the detail never carries the message
      * @throws NullPointerException if {@code message} is {@code null}
      */
     static StoreResult<String> checkMessage(String message) {
         Objects.requireNonNull(message, "message");
-        for (String line : message.split("\r\n|\r|\n", -1)) {
+        if (message.chars().anyMatch(IdentityTrailers::isRefusedControl)) {
+            return StoreResult.of(StoreOutcome.MALFORMED, MESSAGE_CONTROL);
+        }
+        for (String line : LINE_ENDS.split(message, -1)) {
             if (line.startsWith(DIVIDER)) {
                 return StoreResult.of(StoreOutcome.MALFORMED, MESSAGE_DIVIDER);
             }
+            if (line.contains(SCISSORS)) {
+                return StoreResult.of(StoreOutcome.MALFORMED, MESSAGE_SCISSORS);
+            }
+            if (isReservedLine(line)) {
+                return StoreResult.of(StoreOutcome.MALFORMED, MESSAGE_RESERVED);
+            }
         }
         return StoreResult.ok(message);
+    }
+
+    /** Whether a character of a message is a control character other than a line break and a tab. */
+    private static boolean isRefusedControl(int character) {
+        return Character.isISOControl(character) && character != '\n' && character != '\r' && character != '\t';
+    }
+
+    /**
+     * Whether a line has the form of a reserved trailer as Git 2.56.1 reads one ({@code trailer.c},
+     * {@code find_separator}): the key at the start of the line, then spaces and tabs or none, then the colon.
+     */
+    private static boolean isReservedLine(String line) {
+        int end = line.indexOf(':');
+        while (end > 0 && (line.charAt(end - 1) == ' ' || line.charAt(end - 1) == '\t')) {
+            end--;
+        }
+        return end > 0 && isReserved(line.substring(0, end));
     }
 
     /** The message without its trailing carriage returns and line feeds, in one pass from the end. */

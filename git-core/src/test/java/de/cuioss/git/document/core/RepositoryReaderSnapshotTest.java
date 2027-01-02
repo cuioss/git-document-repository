@@ -218,8 +218,8 @@ class RepositoryReaderSnapshotTest {
     /** Passes {@code null} where the signature forbids it, to exercise the null checks. */
     @ParameterizedTest(name = "[{index}] \"{0}\" is outside the path rule")
     @ValueSource(strings = {"", " ", "/src", "src/", "/", "src//a.txt", ".", "..", "./src", "src/.", "src/./a.txt",
-            "../src", "src/..", "src/../a.txt"})
-    @DisplayName("isRepositoryPath: a blank path, a leading or trailing separator and an empty, '.' or '..' segment break the rule")
+            "../src", "src/..", "src/../a.txt", "\0", "src/a\0.txt"})
+    @DisplayName("isRepositoryPath: a blank path, a NUL, a leading or trailing separator and an empty, '.' or '..' segment break the rule")
     void outsideThePathRule(String path) {
         assertFalse(RepositoryReader.isRepositoryPath(path), "outside the rule");
     }

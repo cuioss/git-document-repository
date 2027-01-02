@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 
 
 import de.cuioss.git.document.core.GitCommitMetadata;
@@ -289,7 +290,9 @@ final class SaveAttempt {
 
     /**
      * Applies the edits of the draft with those of the step of the save, or alone for a save without a step. The step
-     * learns the newest of the caller's own unseen save commits as its former save ({@link SaveTrees#former}).
+     * learns the newest of the caller's own unseen save commits as its former save ({@link SaveTrees#former}). The
+     * expected blob ids of the paths the step touches are compared once its edits are known
+     * ({@link SaveTrees#unexpected}).
      *
      * @param request the save
      * @param drafted the draft and its signing
@@ -319,10 +322,12 @@ final class SaveAttempt {
         if (ended != null) {
             return Optional.of(ended);
         }
-        List<GitTreeEdit> merged = merge(edits, Objects.requireNonNull(stepped.edits()));
-        List<String> overlapping = SaveTrees.overlapping(repository, merged, based.commit());
-        if (!overlapping.isEmpty()) {
-            return Optional.of(new SaveResult.Conflicting(overlapping));
+        List<GitTreeEdit> ofTheStep = Objects.requireNonNull(stepped.edits());
+        List<GitTreeEdit> merged = merge(edits, ofTheStep);
+        Set<String> conflicts = new TreeSet<>(SaveTrees.overlapping(repository, merged, based.commit()));
+        conflicts.addAll(SaveTrees.unexpected(repository, ofTheStep, request.expected(), based.commit(), own));
+        if (!conflicts.isEmpty()) {
+            return Optional.of(new SaveResult.Conflicting(List.copyOf(conflicts)));
         }
         return apply(request, drafted, based.base(), merged, stepped.puts());
     }

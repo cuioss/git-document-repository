@@ -20,7 +20,9 @@ import java.util.Optional;
 
 
 import de.cuioss.git.document.core.GitIdentity;
+import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.forms.DocumentTransitions.Result;
+import de.cuioss.git.document.store.Binaries;
 import de.cuioss.git.document.store.SaveStep;
 import de.cuioss.git.document.store.StoreOutcome;
 import org.jspecify.annotations.Nullable;
@@ -30,7 +32,7 @@ import org.jspecify.annotations.Nullable;
  * the state.
  * <p>
  * The state lies in the status file, so a transition that moves it may leave {@value DocumentLayout#DOCUMENT_FILE} as
- * it is, and a save of the store compares an expected blob id only at a path its draft changed. The transition
+ * it is, and a save of the store compares an expected blob id only at a path it writes. The transition
  * therefore compares the id itself: on every attempt, against the file on the tip the attempt commits on, before the
  * step is applied. A file that differs refuses the attempt, and the call ends as
  * {@link Result.Conflicting} with the path of the file. A transition that keeps the state, a stage operation
@@ -59,14 +61,18 @@ final class ExpectedDocument {
     }
 
     /**
-     * Refuses a call one of whose expected blob ids is no full object id, as a save of a draft does, for a call that
-     * saves no draft.
+     * Refuses a call one of whose expected paths is no path of a repository or one of whose expected blob ids is no full
+     * object id, as a save of a draft does, for a call that saves no draft.
      *
      * @param call the transition
-     * @return the passed-on {@link StoreOutcome#MALFORMED} with the detail {@value #NOT_A_FULL_ID}, or empty when
-     *         every id is one
+     * @return the passed-on {@link StoreOutcome#MALFORMED} with the detail {@value Binaries#INVALID_EXPECTED_PATH} or
+     *         {@value #NOT_A_FULL_ID}, or empty when every path and every id is one
      */
     static Optional<Result> malformed(TransitionCall call) {
+        if (!call.change().expectedBlobIds().keySet().stream().allMatch(RepositoryReader::isRepositoryPath)) {
+            return Optional.of(new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
+                    Binaries.INVALID_EXPECTED_PATH));
+        }
         for (String id : call.change().expectedBlobIds().values()) {
             if (!GitIdentity.isFullCommitId(id)) {
                 return Optional.of(new Result.NotPerformed(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
