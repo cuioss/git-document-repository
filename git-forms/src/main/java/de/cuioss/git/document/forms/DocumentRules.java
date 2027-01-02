@@ -84,7 +84,7 @@ final class DocumentRules {
     /**
      * A second state that calls the review, a call marked finalized or frozen, with a condition, or whose ends lead
      * to other states than a finalized and a not finalized one; a {@value DocumentDialect#REVIEW_RIGHT} on another
-     * state; and, in a unit that asks approvals, another transition that finalizes a document.
+     * state; and, in a unit that calls the review, another transition that finalizes a document.
      */
     static final String REVIEW = "document.review";
 
@@ -360,8 +360,8 @@ final class DocumentRules {
             for (Act act : acts(state)) {
                 if (isReopening(act)) {
                     reopening(states, state, act, found);
-                } else if (DocumentUnits.SAVE_ID.equals(act.id()) && !staysOnSave(states, state, act)) {
-                    found.at(act.location(), "The transition save stays in its state on the mechanism save");
+                } else if (DocumentUnits.SAVE_ID.equals(act.id())) {
+                    plainSave(states, state, act, found);
                 }
                 if (DocumentUnits.SAVE_ID.equals(act.id()) && stepUp(act, Mechanism.SAVE)) {
                     found.at(act.location(), "The transition save requires no identity verification");
@@ -370,10 +370,16 @@ final class DocumentRules {
         }
     }
 
-    /** Whether a transition stays in its state on the mechanism {@code save}. */
-    private static boolean staysOnSave(Map<String, State> states, State state, Act act) {
+    /** Holds a transition save that does not reopen a document against the rule. */
+    private static void plainSave(Map<String, State> states, State state, Act act, Found found) {
+        if (isMarked(state, DocumentDialect.FINALIZED)) {
+            found.at(act.location(), "The transition save of a finalized state reopens the document");
+            return;
+        }
         String target = target(act, state);
-        return target.equals(state.id()) && mechanism(act, isFinalized(states, target)) == Mechanism.SAVE;
+        if (!target.equals(state.id()) || mechanism(act, isFinalized(states, target)) != Mechanism.SAVE) {
+            found.at(act.location(), "The transition save stays in its state on the mechanism save");
+        }
     }
 
     /** Holds a transition that reopens a document against the rule, and the other saves of the state it leaves. */
@@ -448,7 +454,6 @@ final class DocumentRules {
     private static void review(Unit unit, Found found) {
         Map<String, State> states = statesById(unit);
         boolean called = false;
-        boolean approved = false;
         for (State state : unit.states()) {
             Optional<StateBody.Call> call = call(state);
             if (call.isEmpty()) {
@@ -460,10 +465,9 @@ final class DocumentRules {
                 found.at(state.location(), "One state of a unit calls the review");
             }
             called = true;
-            approved |= approvals(call.get()) > 0;
             called(states, state, call.get(), found);
         }
-        if (approved) {
+        if (called) {
             finalizedOtherwise(unit, states, found);
         }
     }
@@ -485,7 +489,10 @@ final class DocumentRules {
         }
     }
 
-    /** Refuses the transitions of a unit that asks approvals which finalize a document past its review. */
+    /**
+     * Refuses the transitions of a unit with a review that finalize a document past it: also a review that asks no
+     * approval holds a request for changes against the finalize.
+     */
     private static void finalizedOtherwise(Unit unit, Map<String, State> states, Found found) {
         for (State state : unit.states()) {
             if (isMarked(state, DocumentDialect.FINALIZED)) {

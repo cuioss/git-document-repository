@@ -582,6 +582,31 @@ class DocumentTransitionsFinalizeRetryTest {
         }
     }
 
+    @Test
+    @DisplayName("GDR-FORMS-5: a finalize completed after a later save of the content finalizes that content too")
+    void completedVersionWithoutTheLaterSave(@Remote LocalRemote remote) {
+        var main = seedMain(remote);
+        var key = inReviewWithDetails(remote, main, "risk: high\nnote: first\n");
+        var details = directory(key) + DETAILS;
+        var operations = new ScriptedOperations().fail(ScriptedOperations.Call.PUSH_VERSION, GitOutcome.UNREACHABLE, 1);
+        try (var fixture = openRequiredInPart(remote, operations)) {
+            value(fixture.writer().fetch());
+            var incomplete = fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of());
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "amend",
+                    List.of(new GitTreeEdit.Put(details, bytes("risk: low\nnote: second\n")))));
+
+            var resumed = performed(fixture.perform(AUTHOR, ATTESTATION, key, "approve", List.of()));
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.INCOMPLETE), incomplete.outcome(),
+                            "the first finalize lacks the Git tag of its version"),
+                    () -> assertNotNull(tip(remote.repository(), StoreReferences.version(key, 1)), "completed as v1"),
+                    () -> assertEquals(2, Objects.requireNonNull(resumed.version()).number(), "the later save as v2"),
+                    () -> assertEquals("risk: low\nnote: second\n",
+                            files(remote.repository(), StoreReferences.MAIN).get(details), "main holds it"));
+        }
+    }
+
     /** A workflow of a numbered kind whose first transition is a finalize. */
     private static final String FINALIZE_FIRST = """
             start draft

@@ -74,9 +74,6 @@ final class ReviewUnit {
     /** The act that leads back to editing. */
     static final String WITHDRAW = "withdraw";
 
-    /** The ids of the acts, in the order of the text. */
-    static final List<String> ACTS = List.of(DocumentUnits.SAVE_ID, APPROVE, CHANGES, FINALIZE, WITHDRAW);
-
     /** The path the text is named by. */
     private static final String PATH = "document review";
 
@@ -117,6 +114,13 @@ final class ReviewUnit {
                     do doc.perform
                         performed -> withdrawn
             """;
+
+    /** What a line of the text that declares an act starts with. */
+    private static final String LINK = "link next ";
+
+    /** The ids of the acts, in the order of the text. */
+    static final List<String> ACTS = TEXT.lines().map(String::strip).filter(line -> line.startsWith(LINK))
+            .map(line -> line.substring(LINK.length(), line.indexOf(" [", LINK.length()))).toList();
 
     private ReviewUnit() {
     }

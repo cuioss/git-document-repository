@@ -128,9 +128,10 @@ IdentityVerifier approverIsNotAuthor = request -> authorOf.apply(request.key()).
         ? VerificationResult.NOT_VERIFIED : VerificationResult.VERIFIED;
 ----
 
-A workflow that calls the review asks for the approval of other persons itself, and the library decides it before the
-verifier is called (xref:usage.adoc#review[Using `git-forms`, Have a document reviewed by other persons]); a verifier
-decides what a workflow cannot express.
+A workflow that calls the review with at least one approval asks for other persons itself, and the library decides that
+before the verifier is called (xref:usage.adoc#review[Using `git-forms`, Have a document reviewed by other persons]).
+Those are persons who saved no content since the last version, which the author of the document may be. A verifier
+decides what a workflow cannot express, such as a rule about that author.
 
 Source: `IdentityVerificationTest#fourEyes`, which also records each request. `authorOf` is the application's
 `Function<DocumentKey, String>` giving the pseudonym of a document's author. One verifier serves every document of a

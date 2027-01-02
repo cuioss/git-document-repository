@@ -118,9 +118,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   state. It must lead back to its own state, and in a finalized state to one that is not finalized (<<GDR-FORMS-18>>). A
   unit that declares it otherwise must be refused on loading. The acts of a review the unit calls (<<GDR-FORMS-20>>)
   count as transitions of the unit. A value of the application on a state or a transition must be a clause that an
-  extension of
-  the dialect declares; every other unknown word must be refused on loading. An id that starts with `gdr-` is reserved
-  for the library and must be refused on loading.
+  extension of the dialect declares; every other unknown word must be refused on loading. An id that starts with `gdr-`
+  is reserved for the library and must be refused on loading.
 * Stages and deadlines must be declared in a file of their own. There a key that starts with `x-` must be kept for
   the application and never read, and every other unknown key must be refused on loading. A condition takes no key of
   the application: one that starts with `x-` must be refused there as every unknown key. A state that file names must
@@ -485,8 +484,10 @@ Source: xref:../adr/0019-Document_workflows_run_on_the_shared_workflow_engine_an
 A review compares the content]; the name of the outcome is the owner's decision of 2026-12-08.
 
 * The module must give the revision of a document or entry: a digest over the content of its directory, the path, the
-  mode and the content of each file, without the reserved directory (<<GDR-FORMS-3>>), the reserved key and the
-  generated output. A renamed file and a changed mode must give another revision, the completion of a stage must not.
+  mode and the content of each file, without the reserved directory (<<GDR-FORMS-3>>), the generated output and what the
+  library writes below the reserved key on a transition, the kind and the completion of a stage. What the reserved key
+  says about the attached files must be part of the revision. A renamed file and a changed mode must give another
+  revision, the completion of a stage must not.
 * The file of the document must enter the revision by its data and not by its mode, since every save writes that file
   again as a regular one.
 * A transition that saves or finalizes must be able to take the revision its reviewer saw, and in addition the id of a
@@ -515,7 +516,8 @@ Separation of duties is the atom of the shipped review unit]; the limits of the 
 * The module must ship a unit for the review, which a state of a workflow calls with the number of approvals a finalize
   takes: none, one or two. Its acts are saving the content, an approval, a request for changes, the finalize and the
   way back to editing. While the review is open the state of the document must stay the one that calls it, for every
-  reader of the state.
+  reader of the state. A document in that state must follow a unit that adds or drops the call or asks another number of
+  approvals.
 * The workflow must be able to declare a right for each act of the review at the state that calls it. An act without
   one must be open, and the library must name no right.
 * The status of a document must list every person whose save changed its content since the last version. The list must
@@ -529,9 +531,9 @@ Separation of duties is the atom of the shipped review unit]; the limits of the 
   An approval of an earlier revision must not count, nor one of a person who saved content after it, also when a later
   save restores the approved content.
 * A request for changes of the revision must refuse its finalize, whatever number of approvals the workflow asks, until
-  the content changes. A finalize that changes the content in its own call must be refused while a request of any
-  revision stands, since it may restore the content the request was made on. The two refusals must have outcomes of
-  their own.
+  the content changes. In a unit that calls the review nothing else may finalize a document that is not finalized. A
+  finalize that changes the content in its own call must be refused while a request of any revision stands, since it may
+  restore the content the request was made on. The two refusals must have outcomes of their own.
 * Reopening a finalized document must end every approval. It must delete the other verdicts as well when no content was
   saved since the last version, and must keep them otherwise.
 * Two verdicts given at the same time must both be recorded, or the later one refused with a reason.
@@ -541,9 +543,9 @@ Separation of duties is the atom of the shipped review unit]; the limits of the 
 * The note must reach no log line, outcome, detail or commit message (xref:general.adoc#GDR-NFR-3[GDR-NFR-3]).
 * A check must hold every version in the history of a repository whose workflow asks at least one approval against its
   commits, and run from CI without the application. It must report a list that leaves out the author of a commit that
-  changed content since the version before, a record of a verdict that no commit of the person it names brought in, and
-  a version whose revision lacks an approval or has a request for changes, one that was removed since the version
-  before included. The authors are the trailers of the commits
+  changed content since the version before, a record of a verdict that no commit of the person it names brought in or
+  that another person brought back, and a version whose revision lacks an approval or has a request for changes, one
+  that was removed since the version before included. The authors are the trailers of the commits
   (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
 * What a version is must be decided by the rule of the store (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]), for the
   list and for the check alike: a Git tag that has the name of a version and is none must end no range of commits they

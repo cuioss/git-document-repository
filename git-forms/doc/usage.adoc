@@ -668,7 +668,7 @@ FormsResult<List<ReviewRecord>> verdicts = transitions.reviews(key);
   no approval is needed.
 * Two persons who approve at the same time are both counted.
 * A transition out of a finalized state that finalizes again, as `supersede`, needs the approvals of the revision too.
-  With at least one approval, a unit may not finalize past the review from another state.
+  A unit that calls the review may not finalize past it from another state.
 
 Source: `ReviewTest`. The state of the document is the calling state for every reader: a template, the search, the
 listing and the inbox show `review` (`ReviewTest#stateOfTheDocument`). `VerifyFourEyes` checks the approvals from CI
@@ -1382,11 +1382,11 @@ kind, so it does not compare the recorded kind.
 === Check the review from CI
 
 `DocumentTransitions` decides a finalize by the persons and verdicts the document holds below `gdr/`. Whoever may push
-past the application can write such a file. `VerifyFourEyes` holds the files of every version against the commits that
-made it, and reports a version they do not bear out. A version is a Git tag that points at the version commit of its
-document and number on `main` (`VersionTags` of `git-store`); a tag of that name anywhere else is none, ends no range
-of commits the check reads, and is reported. It runs beside `VerifySignatures` of `git-store`, on the same clone and
-with the same allowed signers:
+past the application can write such a file. `VerifyFourEyes` holds the files of every version, of the kinds whose
+workflow asks at least one approval, against the commits that made it, and reports a version they do not bear out. A
+version is a Git tag that points at the version commit of its document and number on `main` (`VersionTags` of
+`git-store`); a tag of that name anywhere else is none, ends no range of commits the check reads, and is reported. It
+runs beside `VerifySignatures` of `git-store`, on the same clone and with the same allowed signers:
 
 [source,text]
 ----
@@ -1465,7 +1465,7 @@ The problems of a version:
 
 |`EDITOR_MISSING` |a commit since the version before changed content, and the list of the persons who saved leaves out
 its actor or it names none: content that came past `DocumentTransitions`
-|`REVIEWER_UNKNOWN` |a verdict names a person, and no commit of that person brought it in
+|`REVIEWER_UNKNOWN` |a verdict names a person, and no commit of that person brought it in, or another person brought it back
 |`APPROVALS_MISSING` |fewer approvals of the finalized revision, by persons who saved nothing, than the workflow asks.
 An approval of another revision does not count
 |`CHANGES_REQUESTED` |somebody asks for changes of the finalized revision, also when the request was removed past
@@ -1861,7 +1861,7 @@ are data of the result. The log messages are listed in xref:LogMessages.adoc[Log
   status would be longer is refused as `MALFORMED`, nothing saved; the next version starts a new list
   (`SavedPersonsTest#listBeyondItsBound`). A note of a verdict has at most 10,000 characters.
 * A commit an application writes through `StoreWriter` directly puts nobody on that list: its author could approve.
-  `VerifyFourEyes` reports the version as `EDITOR_MISSING`.
+  `VerifyFourEyes` reports the version as `EDITOR_MISSING` when the workflow asks at least one approval.
 * A state that is renamed or removed in a workflow unit leaves the documents that are in it without a declared
   state, and so does a unit of another id. Such a document is read, listed and found with the state its status names,
   behind `?` where the unit declares a state of that name, and written by nothing: every transition, stage

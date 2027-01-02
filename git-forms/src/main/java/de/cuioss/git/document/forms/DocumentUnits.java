@@ -648,24 +648,25 @@ public final class DocumentUnits {
     }
 
     /**
-     * The instance of a status as this unit sees it: moved by the migrations the unit declares, in a state the unit
-     * has. The version a status names decides nothing: a state the unit has stays whatever the version, as the engine
-     * migrates ({@code Runtime.normalise} of workflow-core 0.1.0-SNAPSHOT). The engine takes a state that calls the
-     * review without an open call as it is, so this method refuses it: no transition leaves such an instance.
+     * The instance of a status as this unit sees it: the state of the document, moved by the migrations the unit
+     * declares, with the review open when the unit calls it there. So a document in that state follows a unit that adds
+     * or drops the call or asks another number of approvals: the verdicts lie beside the status, and a finalize counts
+     * them by the unit as it is. The version a status names decides nothing: a state the unit has stays whatever the
+     * version, as the engine migrates ({@code Runtime.normalise} of workflow-core 0.1.0-SNAPSHOT).
      *
      * @param instance the instance a status holds
      * @return {@link FormsOutcome#OK} with the instance, or the passed-on {@link StoreOutcome#MALFORMED} with
      *         {@value TransitionGuards#UNDECLARED} for an instance of another unit, in a state the unit neither has nor
-     *         declares a migration from, and with other open calls than the one its state makes
+     *         declares a migration from, and with another open call than that of the review
      */
     FormsResult<Instance> current(Instance instance) {
-        if (!instance.unit().id().equals(unit.ref().id())
-                || !(runtime.normalise(instance) instanceof Migrated.Current(Instance moved))) {
-            return malformed(TransitionGuards.UNDECLARED);
-        }
-        String state = documentState(moved);
-        return statesByName.containsKey(state) && instanceIn(state).equals(moved) ? FormsResult.ok(moved)
-                : malformed(TransitionGuards.UNDECLARED);
+        boolean reviewed = instance.frames().size() == 1 && ReviewUnit.STATE.equals(instance.state())
+                && ReviewUnit.ID.equals(instance.frames().getFirst().unit().id())
+                && ReviewUnit.ENTRY.equals(instance.frames().getFirst().entry());
+        Instance resting = reviewed ? new Instance(instance.unit(), documentState(instance), List.of()) : instance;
+        return instance.unit().id().equals(unit.ref().id()) && resting.frames().isEmpty()
+                && runtime.normalise(resting) instanceof Migrated.Current(Instance moved)
+                ? FormsResult.ok(instanceIn(moved.state())) : malformed(TransitionGuards.UNDECLARED);
     }
 
     /**

@@ -1515,8 +1515,8 @@ state or runs `doc.perform`; and another transition that runs `doc.reopen` (<<GD
 |`document.review`
 |a second state that calls the review; the call in a state marked `finalized` or `frozen`; a route with a condition; the
 route `finalized` into a state that is not finalized, and `withdrawn` into a finalized one or back to the calling state;
-with at least one approval, another transition that finalizes from a state that is not finalized, which would pass the
-review; a `review-right` on a state without the call or for a word that is no act (<<GDR-FORMS-20>>)
+another transition that finalizes from a state that is not finalized, which would pass the review and a request for
+changes; a `review-right` on a state without the call or for a word that is no act (<<GDR-FORMS-20>>)
 |===
 
 The detail names the file, the line and the column of each finding and its rule
@@ -1619,8 +1619,9 @@ that would write a longer one is refused as `MALFORMED`. Only the step of a save
   UTF-8, not YAML of the data model, no mapping, another key, a `unit` that is not `<id>@<version>`, a `state` that
   is no non-blank string, more than one open call or one of another form, `editors` that is no list of distinct
   non-blank strings.
-* A status the unit has no place for is the undeclared state (<<undeclared-state>>), and so is a calling state without
-  an open call.
+* A status the unit has no place for is the undeclared state (<<undeclared-state>>). A document in the state that calls
+  the review follows the unit when it adds or drops the call or asks another number of approvals
+  (`DocumentUnits.current`): the verdicts lie beside the status, and a finalize counts them by the unit as it is.
 * `document.yaml` holds no state. A file whose reserved key is no mapping or holds `state` is the passed-on
   `MALFORMED` with the detail `gdr: no mapping, or it holds state, which lies in the status`
   (`DocumentStatus.NO_STATE`), wherever the state of the document is read.
@@ -1734,11 +1735,13 @@ that names the transition (<<operation-trailer>>).
   a new version commit is written only from it, and the finalize is refused when the working or collection branch
   moved after it, for example by another writer's or clone's save of the same document.
 
-The pin guards only the writing of a new version commit. When an earlier finalize of the document is merged into
-`main` but its version is missing, the store completes that finalize by creating the version, whatever the pin says
+The pin guards only the writing of a new version commit. When an earlier finalize of the document is merged into `main`
+but its version is missing, the store completes that finalize by creating the version, whatever the pin says
 (xref:../../git-store/doc/usage.adoc#_a_pinned_finalize_can_complete_an_earlier_finalize_instead[Using `git-store`, A
 pinned finalize can complete an earlier finalize instead]). So `TransitionSave.finalizeVersion` reads the version it was
-given: it must hold the commit that entered the state (<<complete-finalize>>). When it does not, the earlier finalize is
+given: it must hold the commit that entered the state (<<complete-finalize>>) and the content of the pinned commit,
+which a later save within the state may have changed
+(`DocumentTransitionsFinalizeRetryTest#completedVersionWithoutTheLaterSave`). When it does not, the earlier finalize is
 complete now, and the document is finalized once more, pinned to the same commit. Both versions then exist, and the call
 is `Performed` with the second one
 (`DocumentTransitionsFinalizeRetryTest#numberedCompletionOfEarlierSaveIsFinalizedToo`).
@@ -1943,7 +1946,7 @@ A status can name what the unit of its kind has no place for (`DocumentUnits.cur
   (`Runtime.normalise`, implemented by `Migrations.of`): it finds the unit by its id, keeps a state the unit has and
   follows the lines `migrate <state> -> <state>` of the unit out of a state it lacks. It does not compare the version
   the status names;
-* an open call, which no unit of the dialect makes.
+* an open call of another unit than the review.
 
 The unit then says nothing about that document, neither a transition nor a `frozen` mark, so the
 library writes nothing to it (`TransitionGuards.notWritableIn`):
@@ -4046,8 +4049,8 @@ state or the completion of a stage alone, adds nobody.
   restores the approved content (`ReviewTest#approverBecomesEditor`).
 * A save whose status would be longer than 65,536 bytes is refused as `MALFORMED`, nothing saved
   (`SavedPersonsTest#listBeyondItsBound`).
-* A commit an application writes through `StoreWriter` directly passes none of this, so its author is on no list. The
-  check for CI finds the version (`EDITOR_MISSING`, below).
+* A commit an application writes through `StoreWriter` directly passes none of this, so its author is on no list. Where
+  the workflow asks at least one approval, the check for CI finds the version (`EDITOR_MISSING`, below).
 
 *The records.* `approve` and `changes` write one file each, `gdr/reviews/<ulid>.yaml`, with the commit of their save:
 
@@ -4118,8 +4121,8 @@ tip with the other one, and both count (`ReviewTest#simultaneousApprovals`).
 
 *A finalize out of a finalized state*, `supersede` of the default workflow, in a unit that calls the review: it needs
 the same approvals of the revision of the tip, and is `APPROVALS_MISSING` when it brings changed content, also with
-`approvals = 0`. With at least one approval, no other transition finalizes from a state that is not finalized (rule
-`document.review`, <<workflow-unit>>).
+`approvals = 0`. No other transition finalizes from a state that is not finalized (rule `document.review`,
+<<workflow-unit>>).
 
 Tests: `ReviewTest` for the acts on a remote, `ReviewUnitTest` for the unit, its rights and the refused calls,
 `SavedPersonsTest` for the list, `ReservedDirectoryTest` for a commit of the reserved directory, which makes nobody an
@@ -4154,8 +4157,7 @@ only those whose workflow calls the review and asks at least one approval are re
   gives that, and so does a repository before its first version. The count is that of the run, not of each kind:
   a kind that asks approvals and has no version is named on standard error, `INCOMPLETE <kind>: no version to check`,
   which changes no exit code (`VerifyFourEyesTest#kindWithoutAVersionIsNamed`). A finding of the same run, as a tag of
-  the
-  name of a version that is none, keeps the exit code `1`.
+  the name of a version that is none, keeps the exit code `1`.
 * An alias of which no kind asks approvals has nothing to check: `kinds=0 versions=0` and the exit code `0`.
 
 Tests: `VerifyFourEyesCompletenessTest#printsWhatItChecked`, `#aCloneThatDoesNotHoldEverythingDoesNotPass` (a
@@ -4209,7 +4211,9 @@ finalized (`Source-Commit`) that the version before does not hold:
 * `EDITOR_MISSING`: a commit that changed content (`ContentChange`, against its first parent) names an `Actor` the list
   leaves out, or none. A commit past `DocumentTransitions` is found this way.
 * `REVIEWER_UNKNOWN`: a record that no commit whose `Actor` is the person it names brought in with the bytes the version
-  holds. A record an unfinished or earlier cycle left is sought in the whole history.
+  holds, or that somebody else brought in too since the version before: an approval a reopening deleted does not count
+  again when another person brings it back (`VerifyFourEyesTest#approvalBroughtBack`). A record the version took over
+  from the one before is sought in the whole history.
 * `APPROVALS_MISSING`: the records borne out hold fewer approvals, on the revision of the version, of persons neither
   the list nor a commit names as an editor, than the workflow asks. An approval of another revision does not count.
 * `CHANGES_REQUESTED`: one of them asks for changes of that revision, or a commit since the version before brought in

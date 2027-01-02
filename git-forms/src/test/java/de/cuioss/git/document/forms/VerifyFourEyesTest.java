@@ -373,14 +373,71 @@ class VerifyFourEyesTest {
 
     /** Removes the one request for changes of a document on its branch, past the library. */
     private static void withoutRequest(LocalRemote remote, Fixture fixture, DocumentKey key) {
+        without(remote, fixture, key, directory(key) + "gdr/reviews/" + request(fixture, key).id() + ".yaml");
+    }
+
+    /** Removes a file of a document on its branch, past the library. */
+    private static void without(LocalRemote remote, Fixture fixture, DocumentKey key, String removed) {
         var target = StoreReferences.target(key);
-        var request = request(fixture, key);
         Map<String, byte[]> files = new LinkedHashMap<>();
         files(remote.repository(), target).forEach((path, content) -> files.put(path, bytes(content)));
-        files.remove(directory(key) + "gdr/reviews/" + request.id() + ".yaml");
+        files.remove(removed);
         savedBy(remote.repository(), target, new Performed("p-author", "save"), files,
                 Objects.requireNonNull(tip(remote.repository(), target)));
         value(fixture.writer().fetch());
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: an approval that was deleted and that another person brought back is REVIEWER_UNKNOWN and"
+            + " does not count")
+    void approvalBroughtBack(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var ofTheFormerVersion = document();
+        var ofThisVersion = document();
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.REVIEWED_ONCE)) {
+            submitted(fixture, ofTheFormerVersion);
+            performed(onRevision(fixture, REVIEWER, ofTheFormerVersion, "approve"));
+            var former = approvalOf(remote, ofTheFormerVersion);
+            performed(onRevision(fixture, AUTHOR, ofTheFormerVersion, "finalize"));
+            performed(perform(fixture, AUTHOR, ofTheFormerVersion, "save"));
+            performed(perform(fixture, AUTHOR, ofTheFormerVersion, "submit"));
+            pushed(remote, fixture, ofTheFormerVersion, new Performed("p-author", "save"), former);
+            performed(onRevision(fixture, AUTHOR, ofTheFormerVersion, "finalize"));
+
+            submitted(fixture, ofThisVersion);
+            performed(onRevision(fixture, REVIEWER, ofThisVersion, "approve"));
+            var deleted = approvalOf(remote, ofThisVersion);
+            without(remote, fixture, ofThisVersion, deleted.keySet().iterator().next());
+            pushed(remote, fixture, ofThisVersion, new Performed("p-author", "save"), deleted);
+            performed(onRevision(fixture, AUTHOR, ofThisVersion, "finalize"));
+        }
+
+        var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE), ALIAS);
+
+        assertAll(
+                () -> assertEquals(VerifyFourEyes.SAME_PERSON, ran.code(), "the exit code"),
+                () -> assertEquals(Stream.of(
+                        broughtBack(remote, ofTheFormerVersion, 2), broughtBack(remote, ofThisVersion, 1))
+                        .flatMap(List::stream).sorted().toList(), ran.out().stream().sorted().toList(),
+                        "the first version of the one and nothing else is sound"));
+    }
+
+    private static List<String> broughtBack(LocalRemote remote, DocumentKey key, int number) {
+        String reference = StoreReferences.version(key, number);
+        String version = reference + " " + Objects.requireNonNull(tip(remote.repository(), reference)).name() + " ";
+        return List.of(version + "REVIEWER_UNKNOWN finalize", version + "APPROVALS_MISSING finalize");
+    }
+
+    /** The file of the one verdict on a document, by its path. */
+    private static Map<String, byte[]> approvalOf(LocalRemote remote, DocumentKey key) {
+        Map<String, byte[]> held = new LinkedHashMap<>();
+        files(remote.repository(), StoreReferences.target(key)).forEach((path, content) -> {
+            if (path.startsWith(directory(key) + "gdr/reviews/")) {
+                held.put(path, bytes(content));
+            }
+        });
+        assertEquals(1, held.size(), "one verdict");
+        return held;
     }
 
     @Test

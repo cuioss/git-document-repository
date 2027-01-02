@@ -177,7 +177,10 @@ final class StageChecks {
         if (!encoded.isOk()) {
             return new FormsResult<>(encoded.outcome(), null, encoded.detail());
         }
-        return FormsResult.ok(Optional.of(new GitTreeEdit.Put(path, Objects.requireNonNull(encoded.value()))));
+        // an executable file stays one: its mode is content, which a stage operation does not change
+        GitTreeEdit.Mode mode = attempt.mode(path).filter(GitTreeEdit.Mode.EXECUTABLE_FILE::equals)
+                .orElse(GitTreeEdit.Mode.REGULAR_FILE);
+        return FormsResult.ok(Optional.of(new GitTreeEdit.Put(path, Objects.requireNonNull(encoded.value()), mode)));
     }
 
     /**

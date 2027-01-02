@@ -156,7 +156,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A state that calls the review (GDR-FORMS-20) has the acts of the review as its transitions. {@code approve} and
  * {@code changes} record a verdict ({@link ReviewRecord}, {@link #reviews(DocumentKey)}) and must name the revision or
- * the commit it is given on; the {@link Change#note(String)} of a call belongs to them alone. A person who saved
+ * the commit it is given on; the {@link Change#withNote(String)} of a call belongs to them alone. A person who saved
  * content since the last version gives none ({@link FormsOutcome#SAME_PERSON}), and nobody gives a second one on a
  * revision ({@link FormsOutcome#VERDICT_GIVEN}). {@code finalize} needs the approvals the call of the review asks, of
  * that many persons who saved nothing, on the revision it finalizes ({@link FormsOutcome#APPROVALS_MISSING}), and no

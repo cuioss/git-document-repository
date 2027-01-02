@@ -487,7 +487,8 @@ final class TransitionSave {
      * What a finalize is pinned to.
      *
      * @param commitId the full id of the commit the store finalizes
-     * @param entering the full id of the commit that entered the finalized state, which the version must hold
+     * @param entering the full id of the commit that entered the finalized state, which the version must hold, and
+     *                 with it the content of {@code commitId}
      */
     private record Pin(String commitId, String entering) {
     }
@@ -497,13 +498,15 @@ final class TransitionSave {
      * transition found on the tip: a new version commit is written only from that commit, so the version holds exactly
      * the saved state. When an earlier version of the document is merged but its reference is missing, the store only
      * completes that version, whatever the pin says. So the version is read: it must hold the commit that entered the
-     * state ({@link TransitionContext#versionHolds}). When it does not, the earlier finalize is complete now and the
-     * document is finalized once more, pinned to the same commit. A version that does not hold it then either leaves
-     * the transition {@link FormsOutcome#SAVED_NOT_FINALIZED}. A failure leaves the saved state in place, and so does a
-     * branch that moved after the save, which the store refuses with the passed-on outcome it returns; no compensating
-     * write is made. A failed finalize, a finalize whose version cannot be read and a finalize that created no version
-     * of the saved state carry the key of the running number the save of this call allocated, under which the caller
-     * performs the transition again: the retry resumes the finalize and allocates no second number.
+     * state ({@link TransitionContext#versionHolds}) and the content of the pinned commit, which a later save within
+     * the state may have changed ({@link TransitionGuards#revisionAt}). When it does not, the earlier finalize is
+     * complete now and the document is finalized once more, pinned to the same commit. A version that does not hold it
+     * then either leaves the transition {@link FormsOutcome#SAVED_NOT_FINALIZED}. A failure leaves the saved state in
+     * place, and so does a branch that moved after the save, which the store refuses with the passed-on outcome it
+     * returns; no compensating write is made. A failed finalize, a finalize whose version cannot be read and a finalize
+     * that created no version of the saved state carry the key of the running number the save of this call allocated,
+     * under which the caller performs the transition again: the retry resumes the finalize and allocates no second
+     * number.
      *
      * @param pin       what the version is made from and must hold
      * @param allocated the key of the running number the save of this call allocated; {@code null} when it allocated
@@ -520,7 +523,9 @@ final class TransitionSave {
             }
             Version version = Objects.requireNonNull(finalized.value());
             try {
-                if (context.versionHolds(version.commitId(), key, pin.entering())) {
+                if (context.versionHolds(version.commitId(), key, pin.entering())
+                        && context.guards().revisionAt(key, version.commitId())
+                        .equals(context.guards().revisionAt(key, pin.commitId()))) {
                     return new Result.Performed(version.commitId(), key, version);
                 }
             } catch (ReadFailure e) {

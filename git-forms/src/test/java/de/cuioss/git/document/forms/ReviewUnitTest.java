@@ -117,6 +117,22 @@ class ReviewUnitTest {
                                 do doc.perform
                                     performed -> approved
                         """ + submit), "link next publish", "document.review"),
+                Arguments.of("a finalize past the review that asks no approval", REVIEWED.replace("approvals = 2",
+                        "approvals = 0").replace(submit, """
+                            link next publish [noop] ()
+                                do doc.perform
+                                    performed -> approved
+                        """ + submit), "link next publish", "document.review"),
+                Arguments.of("an act save of a finalized state that stays in it", REVIEWED.replace("""
+                            link next save [noop] ()
+                                do doc.reopen
+                                    reopened -> draft
+                        """, """
+                            link next save [noop] ()
+                                mechanism save
+                                do doc.perform
+                                    performed -> approved
+                        """), "link next save", "document.save"),
                 Arguments.of("a save into a finalized state past the review", REVIEWED_ONCE.replace(submit, """
                             link next publish [noop] ()
                                 mechanism save

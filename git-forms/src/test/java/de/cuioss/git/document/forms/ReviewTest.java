@@ -73,6 +73,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -559,6 +560,29 @@ class ReviewTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-19: a call that names a commit is not refused by a clone behind a save that restored the"
+            + " content of that commit")
+    void restoredBeforeTheFetch(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var key = document();
+        var elsewhere = Files.createDirectory(temp.resolve("elsewhere"));
+        try (var fixture = open(remote, 1);
+             var other = IntegrityFixtures.open(elsewhere, remote, IntegrityFixtures.REVIEWED_ONCE)) {
+            submitted(fixture, key);
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, "First.\n"))));
+            var seen = Objects.requireNonNull(fixture.transitions().revision(key).value()).commitId();
+            value(other.writer().fetch());
+            performed(other.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, "Second.\n"))));
+            value(fixture.writer().fetch());
+            performed(other.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, "First.\n"))));
+
+            performed(perform(fixture, REVIEWER, key, "approve", Change.of(List.of(), "Review").reviewed(seen)));
+
+            assertEquals(1, reviews(fixture, key).size(), "the verdict is recorded");
+        }
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-18: a file that is no verdict stops no reopening after a finalize that made no version")
     void reopenedBesideAnUnreadableVerdict(@Remote LocalRemote remote) {
         seedMain(remote);
@@ -659,9 +683,10 @@ class ReviewTest {
         }
     }
 
-    @Test
+    @ParameterizedTest(name = "the file of the part is {0}")
+    @EnumSource(value = GitTreeEdit.Mode.class, names = {"REGULAR_FILE", "EXECUTABLE_FILE"})
     @DisplayName("GDR-FORMS-20: completing a stage during a review voids no approval and makes no editor")
-    void completedStageKeepsTheApproval(@Remote LocalRemote remote) {
+    void completedStageKeepsTheApproval(GitTreeEdit.Mode mode, @Remote LocalRemote remote) {
         seedMain(remote);
         var key = document();
         // not applicable before the part is there, so the submit leaves no stage open
@@ -673,7 +698,7 @@ class ReviewTest {
         try (var fixture = DocumentTransitionsTest.open(temp, remote, staged, new TestSigning(Integer.MAX_VALUE))) {
             submitted(fixture, key);
             performed(fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(new GitTreeEdit.Put(
-                    directory(key) + "parts/triage.yaml", bytes("relevant: true\n")))));
+                    directory(key) + "parts/triage.yaml", bytes("relevant: true\n"), mode))));
             performed(act(fixture, REVIEWER, key, "approve"));
 
             performed(fixture.transitions().complete(THIRD, ATTESTATION, key, "triage",

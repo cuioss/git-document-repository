@@ -160,7 +160,7 @@ An approval is an act of a review (see xref:schema-driven-documents.adoc#_workfl
 library enforces a four-eyes rule only where the workflow asks approvals: a finalize then takes those of one or two
 persons who saved no content since the last version, given on the very revision it finalizes
 (xref:../requirements/git-forms.adoc#GDR-FORMS-20[GDR-FORMS-20]). Without it, an organisation that wants one gives
-the right to approve to other people than the right to edit.
+the right to finalize to other people than the right to edit.
 
 == Reading and Queries
 

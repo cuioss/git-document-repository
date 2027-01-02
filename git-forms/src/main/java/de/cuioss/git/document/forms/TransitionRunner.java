@@ -406,16 +406,13 @@ final class TransitionRunner {
         }
         Optional<TransitionGuards.Refused> barred;
         try {
-            barred = context.foreignDraft(pseudonym, key)
-                    .or(() -> context.guards().movedOn(key, change, context.tipOf(key)));
-            if (barred.isEmpty() && unreviewed(found, pseudonym, key, change).isPresent()) {
+            barred = context.foreignDraft(pseudonym, key);
+            if (barred.isEmpty() && reviewRefused(found, pseudonym, key, change).isPresent()) {
                 StoreResult<List<String>> fetched = writer.fetchFor(branchesOf(key));
                 if (!fetched.isOk()) {
                     return new Ended(mechanism, TransitionOutcomes.passOn(fetched));
                 }
-                barred = leftMeanwhile(found, key)
-                        .or(() -> context.guards().movedOn(key, change, context.tipOf(key)))
-                        .or(() -> unreviewed(found, pseudonym, key, change));
+                barred = leftMeanwhile(found, key).or(() -> reviewRefused(found, pseudonym, key, change));
             }
         } catch (ReadFailure e) {
             return new Ended(mechanism, TransitionOutcomes.readFailed(e));
@@ -426,14 +423,15 @@ final class TransitionRunner {
     }
 
     /**
-     * Why the conditions of the review refuse a transition on the clone. The clone may be behind a verdict another
-     * instance recorded, which changes no revision, so {@link #admit} asks once more after a fetch before it refuses.
+     * Why the clone refuses a transition for what the call names as reviewed or for the conditions of the review. The
+     * clone may be behind a verdict of another instance or a save that restored the reviewed content, so {@link #admit}
+     * asks once more after a fetch before it refuses.
      */
-    private Optional<TransitionGuards.Refused> unreviewed(Transition found, String pseudonym, DocumentKey key,
+    private Optional<TransitionGuards.Refused> reviewRefused(Transition found, String pseudonym, DocumentKey key,
             Change change) {
         @Nullable String tip = context.tipOf(key);
-        return context.guards().decides(key, change, tip)
-                ? context.guards().unreviewed(found, pseudonym, key, tip) : Optional.empty();
+        return context.guards().movedOn(key, change, tip).or(() -> context.guards().decides(key, change, tip)
+                ? context.guards().unreviewed(found, pseudonym, key, tip) : Optional.empty());
     }
 
     /** The refusal of a transition whose state the fetched document has left. */

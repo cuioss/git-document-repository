@@ -174,11 +174,32 @@ class DocumentStatusTest {
         }
 
         @Test
-        @DisplayName("GDR-FORMS-20: a status in the state of the review without the open call has no place")
-        void callingStateWithoutItsCall() {
+        @DisplayName("GDR-FORMS-20: a document in the calling state follows the unit when it adds, drops or changes the"
+                + " call of the review")
+        void callOfTheReviewChanged() {
+            var asked = DocumentUnitsTest.units(IntegrityFixtures.REVIEWED);
+            var askedOnce = DocumentUnitsTest.units(IntegrityFixtures.REVIEWED_ONCE);
+            var without = DocumentUnitsTest.units(IntegrityFixtures.WORKFLOW);
+            byte[] plain = encode(without.instanceIn("review"));
+            byte[] once = encode(askedOnce.instanceIn("review"));
+
+            assertAll(
+                    () -> assertEquals(FormsResult.ok(asked.instanceIn("review")),
+                            instance(DocumentStatus.of(Optional.of(plain), STATUS, asked)), "the call is added"),
+                    () -> assertEquals(FormsResult.ok(without.instanceIn("review")),
+                            instance(DocumentStatus.of(Optional.of(once), STATUS, without)), "the call is dropped"),
+                    () -> assertEquals(FormsResult.ok(asked.instanceIn("review")),
+                            instance(DocumentStatus.of(Optional.of(once), STATUS, asked)), "two approvals, not one"));
+        }
+
+        @Test
+        @DisplayName("GDR-FORMS-20: a status with another open call, or in the state of the review alone, has no place")
+        void otherOpenCall() {
             var units = DocumentUnitsTest.units(IntegrityFixtures.REVIEWED);
 
-            assertAll(Stream.of("unit: default@1\nstate: review\n", "unit: default@1\nstate: asked\n",
+            assertAll(Stream.of("unit: default@1\nstate: asked\n",
+                    "unit: default@1\nstate: other\ncalls:\n"
+                            + "  - { unit: document.review@1, entry: review, state: review, args: { approvals: 2 } }\n",
                     "unit: default@1\nstate: asked\ncalls:\n  - { unit: other@1, entry: review, state: review, args: {} }\n")
                     .map(status -> () -> assertEquals(malformed("state: not declared by the workflow"),
                             instance(DocumentStatus.of(Optional.of(bytes(status)), STATUS, units)), status)));

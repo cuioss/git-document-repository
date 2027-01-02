@@ -117,7 +117,7 @@ import org.jspecify.annotations.Nullable;
  * <li>every {@value VersionHistory#ACTOR} of a commit that changed content since the version before must be in the
  * list, else the version is {@value #EDITOR_MISSING}, and so is one with such a commit that names nobody;</li>
  * <li>every record must have been brought in by a commit whose {@value VersionHistory#ACTOR} is the person it names,
- * else the version is {@value #REVIEWER_UNKNOWN};</li>
+ * and since the version before by no commit of another person, else the version is {@value #REVIEWER_UNKNOWN};</li>
  * <li>the approvals of persons who changed no content, by the list and by the commits, on the revision the version
  * holds must be as many as the workflow asks, and nobody may ask for changes of it, a request that was removed past
  * the library included: else the version is {@code APPROVALS_MISSING} or {@code CHANGES_REQUESTED};</li>
@@ -689,34 +689,48 @@ public final class VerifyFourEyes {
             }
 
             /**
-             * The records a commit of the person they name brought in, sought in the commits since the version before
-             * and, for the records a version took over from that one, in the whole history.
+             * The records a commit of the person they name brought in. A record whose file a commit since the version
+             * before brought in is sought there: every commit that did so must be one of that person, so an approval a
+             * reopening deleted counts no more when another person brings it back. A record the version took over from
+             * the one before is sought in the whole history.
              */
             private List<ReviewRecord> borneOut(List<ReviewRecord> records, Map<String, String> blobIds,
                     List<CloneReader.Introduced> sinceBefore) {
-                List<ReviewRecord> borneOut = new ArrayList<>(named(records, blobIds, sinceBefore));
-                List<ReviewRecord> sought = records.stream().filter(held -> !borneOut.contains(held)).toList();
-                if (!sought.isEmpty()) {
-                    List<ReviewRecord> former = named(sought, blobIds, introduced(List.of()));
-                    borneOut.addAll(former);
-                    if (former.size() < sought.size()) {
-                        problems.add(REVIEWER_UNKNOWN);
+                List<ReviewRecord> borneOut = new ArrayList<>();
+                List<ReviewRecord> takenOver = new ArrayList<>();
+                for (ReviewRecord held : records) {
+                    List<CloneReader.Introduced> own = at(held, sinceBefore);
+                    if (own.isEmpty()) {
+                        takenOver.add(held);
+                    } else if (own.stream().allMatch(file -> file.actors().contains(held.by()))
+                            && broughtIn(held, blobIds, own)) {
+                        borneOut.add(held);
                     }
+                }
+                if (!takenOver.isEmpty()) {
+                    List<CloneReader.Introduced> ever = introduced(List.of());
+                    takenOver.stream().filter(held -> broughtIn(held, blobIds, at(held, ever))).forEach(borneOut::add);
+                }
+                if (borneOut.size() < records.size()) {
+                    problems.add(REVIEWER_UNKNOWN);
                 }
                 return borneOut;
             }
 
-            /** The records one of the files is: same path, same bytes, brought in by the person the record names. */
-            private List<ReviewRecord> named(List<ReviewRecord> records, Map<String, String> blobIds,
-                    List<CloneReader.Introduced> introduced) {
-                return records.stream().filter(held -> {
-                    String path = ReviewRecords.path(directory, held.id());
-                    Optional<CloneReader.Introduced> found = introduced.stream().filter(file -> file.path().equals(path)
-                            && file.blobId().equals(blobIds.get(path)) && file.actors().contains(held.by()))
-                            .findFirst();
-                    found.ifPresent(file -> read.add(file.commitId()));
-                    return found.isPresent();
-                }).toList();
+            /** What was brought in at the path of a record. */
+            private List<CloneReader.Introduced> at(ReviewRecord held, List<CloneReader.Introduced> introduced) {
+                String path = ReviewRecords.path(directory, held.id());
+                return introduced.stream().filter(file -> file.path().equals(path)).toList();
+            }
+
+            /** Whether the person a record names brought its file in with the bytes the version holds. */
+            private boolean broughtIn(ReviewRecord held, Map<String, String> blobIds,
+                    List<CloneReader.Introduced> own) {
+                Optional<CloneReader.Introduced> found = own.stream()
+                        .filter(file -> file.blobId().equals(blobIds.get(file.path()))
+                                && file.actors().contains(held.by())).findFirst();
+                found.ifPresent(file -> read.add(file.commitId()));
+                return found.isPresent();
             }
 
             /**
