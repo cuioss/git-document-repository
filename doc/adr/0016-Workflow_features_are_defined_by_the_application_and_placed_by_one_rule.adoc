@@ -43,10 +43,9 @@ the planning, places each:
 
 xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019] moves the document workflows onto the shared workflow engine. The states and transitions of a workflow are a unit
 of that engine (<<_one_workflow_file>>), and the rules on the reopening, the reviewed revision and the review stand as
-that
-decision words them (<<_rules_that_hold_for_every_writer>>). The same decision amends the frozen state, the request to
-finalize and the assignment to a person with its step 5. Until that step has landed, each holds as it stands here. The
-placement rule itself stays.
+that decision words them (<<_rules_that_hold_for_every_writer>>). The same decision amends the frozen state, the request
+to finalize and the assignment to a person with its step 5. Until that step has landed, each holds as it stands here.
+The placement rule itself stays.
 
 === The placement
 

@@ -113,11 +113,9 @@ import org.jspecify.annotations.Nullable;
  * into {@code main} but its reference is missing, the store only completes that earlier version, whose commit holds the
  * state of an earlier save; the transition then finalizes once more, pinned to the same commit, so both versions exist.
  * It is {@link FormsOutcome#SAVED_NOT_FINALIZED} when no version holds its commit after that. {@link Result.Performed}
- * is returned
- * only for a version of the saved state. A finalize that fails after the save is passed on and leaves the saved state
- * in place; a branch that moved
- * after the save refuses the finalize with the passed-on outcome of the store, the saved state stays in place, and no
- * compensating write is made.</li>
+ * is returned only for a version of the saved state. A finalize that fails after the save is passed on and leaves the
+ * saved state in place; a branch that moved after the save refuses the finalize with the passed-on outcome of the
+ * store, the saved state stays in place, and no compensating write is made.</li>
  * </ul>
  * A document or entry whose state the workflow marks {@code frozen} is changed by nothing (GDR-FORMS-17):
  * {@link #perform}, {@link #complete} and {@link #reopen} end {@link FormsOutcome#DOCUMENT_FROZEN} before a right is
@@ -144,10 +142,9 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * A finalized document is reopened by the transition {@value DocumentUnits#SAVE_ID} of its state (GDR-FORMS-18), which
  * the application performs for the first save: its one commit holds the edits and the status in the state the
- * transition
- * leads to, with or without a change of content, and the next finalize gives the next version. In a finalized state
- * with such a transition {@link #complete} and {@link #reopen} are {@link FormsOutcome#TRANSITION_REFUSED} with the
- * detail {@value TransitionOutcomes#STAGE_AFTER_REOPENING}.
+ * transition leads to, with or without a change of content, and the next finalize gives the next version. In a
+ * finalized state with such a transition {@link #complete} and {@link #reopen} are {@link
+ * FormsOutcome#TRANSITION_REFUSED} with the detail {@value TransitionOutcomes#STAGE_AFTER_REOPENING}.
  * <p>
  * A {@link Change} may name the revision its reviewer saw ({@link #revision(DocumentKey)},
  * {@link Change#ofRevision(String)}) and a commit that holds it ({@link Change#reviewed(String)}), GDR-FORMS-19. Such a
@@ -163,8 +160,11 @@ import org.jspecify.annotations.Nullable;
  * content since the last version gives none ({@link FormsOutcome#SAME_PERSON}), and nobody gives a second one on a
  * revision ({@link FormsOutcome#VERDICT_GIVEN}). {@code finalize} needs the approvals the call of the review asks, of
  * that many persons who saved nothing, on the revision it finalizes ({@link FormsOutcome#APPROVALS_MISSING}), and no
- * request for changes on it ({@link FormsOutcome#CHANGES_REQUESTED}). These conditions are checked on the clone after
- * the rights and before the verifier, on every attempt of a save and for a finalize that is resumed. The persons who
+ * request for changes on it ({@link FormsOutcome#CHANGES_REQUESTED}); a finalize that saves changed content finds no
+ * approval of it and is refused while a request on any revision stands. These conditions are checked on the clone after
+ * the rights and before the verifier, once more after a fetch when they refuse the call there (a fetch that fails ends
+ * the call with its passed-on result, and an exception of a contributor or listener called by it propagates with
+ * nothing pushed), on every attempt of a save and for a finalize that is resumed. The persons who
  * saved are a list in the status, which every save of changed content extends by its caller.
  * <p>
  * A transition on {@code finalize} whose save succeeded and whose finalize did not is resumed by performing it again:
@@ -655,11 +655,10 @@ public final class DocumentTransitions {
      * A check that could not decide is none either: every transition of that right is listed with
      * {@link PossibleTransitions.Granted#UNKNOWN}, and the others are decided. The conditions of the
      * review are read on the tip of the clone for an act the access check granted. What the offer grants, {@link
-     * #perform}
-     * does not refuse for one of these reasons while nothing moved; it asks the check again. A finalize that a retry
-     * would resume is not listed, since its {@code from} is not the current state. For a state the workflow does not
-     * declare the answer holds no transition and no change of the content, and no right is asked. Nothing is written,
-     * fetched or logged.
+     * #perform} does not refuse for one of these reasons while nothing moved and the call changes no content; it asks
+     * the check again. A finalize that a retry would resume is not listed, since its {@code from} is not the current
+     * state. For a state the workflow does not declare the answer holds no transition and no change of the content, and
+     * no right is asked. Nothing is written, fetched or logged.
      *
      * @param caller the caller, whose pseudonym the access check is asked for
      * @param key    the document or entry, of the collection of the kind

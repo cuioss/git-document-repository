@@ -79,31 +79,26 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * The text is read by the parser of the engine and held against the rules of its verifier and of the dialect,
  * together with the review. A text they do not accept is the passed-on {@link StoreOutcome#MALFORMED}: a file larger
- * than
- * {@value #MAX_FILE_BYTES} bytes or not UTF-8, a text the parser refuses (a word or a clause the dialect does not
+ * than {@value #MAX_FILE_BYTES} bytes or not UTF-8, a text the parser refuses (a word or a clause the dialect does not
  * have, an id twice, a clause at a place it does not stand at), a unit the verifier refuses (a state that is never
- * reached or without a body, a route to a state the unit does not have, an outcome that is not routed) and a unit
- * that breaks a rule of the dialect ({@code document.clause}: a clause whose words are not of its form;
- * {@code document.clause-once}; {@code document.state-body}: a state that neither waits for transitions nor calls
- * the review nor is terminal; {@code document.transition-form}: a transition with parameters, of another form than
- * {@code noop} or
+ * reached or without a body, a route to a state the unit does not have, an outcome that is not routed) and a unit that
+ * breaks a rule of the dialect ({@code document.clause}: a clause whose words are not of its form; {@code
+ * document.clause-once}; {@code document.state-body}: a state that neither waits for transitions nor calls the review
+ * nor is terminal; {@code document.transition-form}: a transition with parameters, of another form than {@code noop} or
  * with a condition; {@code document.route-target}: an entry, an exit or an input of the unit, or a transition that
- * leads to no state of it;
- * {@code document.transition-id}: an id another transition or the review has, with the reserved
- * prefix or too long;
- * {@code document.save}: a transition {@value #SAVE_ID} that leaves its state without reopening a finalized one, is on
- * another mechanism than {@code save} or requires identity verification, a reopening by another transition, from a
- * state that is not finalized or is frozen, or into a state that is finalized or offers no transition
- * {@value #SAVE_ID}, and beside a reopening a transition on {@code save} into a finalized state;
- * {@code document.frozen}: a frozen state that is not finalized, is the start state, is left, or is entered on
- * another mechanism than {@code finalize}; {@code document.intermediate-save}: a transition on
- * {@code intermediate-save} that changes the state or requires identity verification; {@code document.review}: a second
- * state that calls the review, a call in a finalized state, with a condition or whose ends lead elsewhere than to a
- * finalized and to another, not finalized state, a right of the review on a state that does not call it, and in a
- * unit that asks approvals another transition that finalizes a document; {@code document.scope}: a unit of another
- * scope or with the id of the review). The detail names the file, the line and the column of each finding and its rule
- * ({@code workflows/approval.cwf:12:5: document.frozen}), never a word of the text (GDR-NFR-3). The units are
- * immutable and may serve every thread.
+ * leads to no state of it; {@code document.transition-id}: an id another transition or the review has, with the
+ * reserved prefix or too long; {@code document.save}: a transition {@value #SAVE_ID} that leaves its state without
+ * reopening a finalized one, is on another mechanism than {@code save} or requires identity verification, a reopening
+ * by another transition, from a state that is not finalized or is frozen, or into a state that is finalized or offers
+ * no transition {@value #SAVE_ID}, and beside a reopening a transition on {@code save} into a finalized state; {@code
+ * document.frozen}: a frozen state that is not finalized, is the start state, is left, or is entered on another
+ * mechanism than {@code finalize}; {@code document.intermediate-save}: a transition on {@code intermediate-save} that
+ * changes the state or requires identity verification; {@code document.review}: a second state that calls the review, a
+ * call in a finalized state, with a condition or whose ends lead elsewhere than to a finalized and to another, not
+ * finalized state, a right of the review on a state that does not call it, and in a unit that asks approvals another
+ * transition that finalizes a document; {@code document.scope}: a unit of another scope or with the id of the review).
+ * The detail names the file, the line and the column of each finding and its rule ({@code workflows/approval.cwf:12:5:
+ * document.frozen}), never a word of the text (GDR-NFR-3). The units are immutable and may serve every thread.
  *
  * @since 0.1
  */
@@ -118,8 +113,7 @@ public final class DocumentUnits {
     /**
      * The id of the transition that saves the content of a document in its state (GDR-FORMS-5): an act that stays in
      * its state on the mechanism {@code save}, or reopens a finalized document (GDR-FORMS-18). It may stand once in
-     * each
-     * state.
+     * each state.
      */
     public static final String SAVE_ID = "save";
 
@@ -257,8 +251,7 @@ public final class DocumentUnits {
      * the last two marked {@value DocumentDialect#FINALIZED}, with the transitions {@value #SAVE_ID} (in
      * {@code draft}, and in {@code approved}, where it reopens the document into {@code draft}), {@code edit} (an
      * {@code intermediate-save} in {@code draft}), {@code submit} and {@code supersede}. {@code review} calls the
-     * review
-     * the library ships and asks no approval. No transition declares a right.
+     * review the library ships and asks no approval. No transition declares a right.
      *
      * @return the default unit
      */

@@ -110,7 +110,8 @@ public enum FormsOutcome implements FormsResult.Outcome {
 
     /**
      * Changes requested: raised by the finalize of a review (GDR-FORMS-20) while somebody asks for changes on the
-     * current revision; nothing is saved.
+     * current revision, and, by a finalize that would save changed content, while a request on any revision stands,
+     * since that content may be the one it was made on. Nothing is saved.
      */
     CHANGES_REQUESTED
 }

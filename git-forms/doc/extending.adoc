@@ -427,8 +427,7 @@ These parts are fixed:
 * *The rights.* A right is a name: `git-forms` has no roles, no mapping of a right to its holders and no rule that
   combines rights. The decision is the `AccessCheck`'s alone.
 * *The words of a workflow unit.* The relation `next`, the actions `doc.perform` and `doc.reopen` with their outcomes
-  and
-  the call of `document.review` are the only ones of the dialect: an application adds clauses
+  and the call of `document.review` are the only ones of the dialect: an application adds clauses
   (<<_clauses_of_a_workflow_unit>>), and no action, no condition of a transition, no unit to call and no parameter.
 * *The review.* The unit `document.review`, its acts and its conditions are the library's. An application chooses the
   number of approvals, the rights of the acts and where its ends lead.

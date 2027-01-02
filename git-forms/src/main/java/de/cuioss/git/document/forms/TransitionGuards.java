@@ -485,11 +485,9 @@ final class TransitionGuards {
             return advanced;
         }
         if (reopened) {
-            FormsResult<List<String>> ended = endedRecords(attempt, directory, anew);
-            if (!ended.isOk()) {
-                return new FormsResult<>(ended.outcome(), null, ended.detail());
-            }
-            Objects.requireNonNull(ended.value()).forEach(path -> content.edit(new GitTreeEdit.Delete(path)));
+            attempt.tipBlobIds(ReviewRecords.inDirectory(directory)).keySet().stream()
+                    .filter(path -> anew || approves(attempt, path, directory))
+                    .forEach(path -> content.edit(new GitTreeEdit.Delete(path)));
         }
         if (!operation) {
             workflow.verdict(transition).ifPresent(verdict -> content.edit(new GitTreeEdit.Put(
@@ -501,19 +499,14 @@ final class TransitionGuards {
     }
 
     /**
-     * The records a reopening deletes, so that the next version needs approvals of its own: all of them when the
-     * version they belong to was made. After a finalize whose version was never made only the approvals are, since a
-     * request for changes is then in no version yet and its deletion would leave {@link VerifyFourEyes} one to report.
+     * Whether a file is the record of an approval. A reopening deletes these always, so that the next version needs
+     * approvals of its own. The other records it deletes only when no content was saved since the last version: a
+     * request for changes that is in no version yet stays, since {@link VerifyFourEyes} reports one that was removed.
+     * A file that is no record stays too, and stops no way back to editing.
      */
-    private static FormsResult<List<String>> endedRecords(SaveStep.Attempt attempt, String directory, boolean anew) {
-        if (anew) {
-            return FormsResult.ok(List.copyOf(attempt.tipBlobIds(ReviewRecords.inDirectory(directory)).keySet()));
-        }
-        FormsResult<List<ReviewRecord>> held = ReviewRecords.read(attempt, directory);
-        return held.isOk() ? FormsResult.ok(Objects.requireNonNull(held.value()).stream()
-                .filter(given -> given.verdict() == ReviewRecord.Verdict.APPROVAL)
-                .map(given -> ReviewRecords.path(directory, given.id())).toList())
-                : new FormsResult<>(held.outcome(), null, held.detail());
+    private static boolean approves(SaveStep.Attempt attempt, String path, String directory) {
+        @Nullable ReviewRecord held = ReviewRecords.at(attempt, path, directory).value();
+        return held != null && held.verdict() == ReviewRecord.Verdict.APPROVAL;
     }
 
     /** Whether no commit since the last version of a document or entry changed its content. */

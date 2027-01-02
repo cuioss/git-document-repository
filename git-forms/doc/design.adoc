@@ -33,8 +33,7 @@ xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns
 `OK`, `INVALID`, `MANDATORY_FIELDS_MISSING`, `MISMATCH`, `TRANSITION_REFUSED`, `ACCESS_DENIED`, `DOCUMENT_FROZEN`,
 `CHANGED_SINCE_REVIEW`, `SAME_PERSON`, `VERDICT_GIVEN`, `APPROVALS_MISSING`, `CHANGES_REQUESTED`,
 `IDENTITY_NOT_VERIFIED`, `SAVED_NOT_FINALIZED` and `STAGES_OPEN`. It passes on the outcomes of the store, `MALFORMED`
-among them. Every
-requirement <<GDR-FORMS-1>> to <<GDR-FORMS-22>> is implemented.
+among them. Every requirement <<GDR-FORMS-1>> to <<GDR-FORMS-22>> is implemented.
 
 Rationale: xref:../../doc/concepts/schema-driven-documents.adoc[Schema-Driven Documents]. Requirements:
 xref:../../doc/requirements/git-forms.adoc[`git-forms` Requirements]. Usage: xref:usage.adoc[Using `git-forms`].
@@ -1654,8 +1653,7 @@ xref:../../doc/requirements/git-store.adoc#GDR-STORE-13[GDR-STORE-13], the `Docu
 record `DocumentTransitions.Change`: the caller's edits, the expected blob ids of
 xref:../../doc/requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5], the message and, optionally, the revision
 and the commit the reviewer of the document saw (`Change.ofRevision`, `Change.reviewed`, <<GDR-FORMS-19>>) and the note
-of
-a verdict (`Change.note`, <<GDR-FORMS-20>>).
+of a verdict (`Change.note`, <<GDR-FORMS-20>>).
 
 *The caller's pseudonym.* After the collection check and before anything is read or written, `perform`, `complete` and
 `reopen` resolve the caller's pseudonym once through `StoreWriter.pseudonym(caller)`, which asks the person directory
@@ -2053,8 +2051,7 @@ A call of another transition or of a stage operation that changes the content in
 asked, before the verifier and before any write (`TransitionRunner.contentRight`). The transition `save`
 itself needs its own right only, with edits, with changed content from the draft and without either. In a finalized
 state the transition `save` reopens the document and saves the content of its call; another call that changes the
-content
-there is `TRANSITION_REFUSED` with the same detail (<<GDR-FORMS-18>>).
+content there is `TRANSITION_REFUSED` with the same detail (<<GDR-FORMS-18>>).
 
 A call changes the content when it carries edits of the caller, and when it carries none but would save changed
 content from the draft of the caller. A transition on `save` or `finalize`, `complete` and `reopen` save that draft
@@ -2142,10 +2139,8 @@ It returns a `FormsResult` of the record `PossibleTransitions(state, editable, f
 
 * `state`: the current state, read as `perform` reads it;
 * `transitions`: the transitions the engine offers from the current state (`Runtime.offer`), in file order, the acts of
-  the
-  review included, each an `Entry` (`id`, `to`, `right`,
-  `stepUp`, `finalizes`, `granted`, `reason`). `finalizes` is `true` for the mechanism `finalize`. A frozen state
-  lists none;
+  the review included, each an `Entry` (`id`, `to`, `right`, `stepUp`, `finalizes`, `granted`, `reason`). `finalizes` is
+  `true` for the mechanism `finalize`. A frozen state lists none;
 * `editable`: whether the user may change the content in that state: `granted` of the transition `save` of the
   state, and `NO` in a state without one and in a frozen state;
 * `frozen`: whether the state is frozen (<<GDR-FORMS-17>>), so the application can tell a document nobody may change
@@ -2192,12 +2187,11 @@ The query resolves the caller's pseudonym, reads the state and asks the check on
 of the transitions. It writes nothing, fetches nothing, calls no verifier and logs nothing. A check that cannot
 decide one right does not end the query: the transitions of that right are `UNKNOWN` and every other is decided.
 `granted` covers the right of a transition and the conditions of the review only. Another transition that changes the
-content,
-by its edits or from the user's draft, also needs what `editable` answers, so a granted transition of a state that
-is not editable is denied or refused when its call saves changed content (<<rights>>). `granted` says nothing about
-the state of the data either: a granted transition can still be refused for a missing mandatory field or an open
-stage when it is performed. A finalize left incomplete (<<GDR-FORMS-5>>, the resume rule) is not listed, since its
-`from` is no longer the current state.
+content, by its edits or from the user's draft, also needs what `editable` answers, so a granted transition of a state
+that is not editable is denied or refused when its call saves changed content (<<rights>>). `granted` says nothing about
+the state of the data either: a granted transition can still be refused for a missing mandatory field or an open stage
+when it is performed. A finalize left incomplete (<<GDR-FORMS-5>>, the resume rule) is not listed, since its `from` is
+no longer the current state.
 
 A non-success ends the query without a list: the directory's outcome for a caller without a pseudonym, the failure of
 the state read or of the read of the review records, and the passed-on `FAILED` of a check that returned
@@ -3883,9 +3877,12 @@ Source: `ReopeningTest#firstSaveReopens`.
 * *The next version.* The document is then in a state that is not finalized. Its next finalize writes the next version,
   `v<n+1>`: the store numbers the versions of a key
   (xref:../../doc/requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6]).
-* *The review starts anew.* The save that reopens a document deletes the records of its review and empties the list.
-  When the finalize before it was left unfinished, the list stays (<<saved-persons>>) and only the approvals are
-  deleted: a request for changes is then in no version yet (`ReviewTest#reopenedAfterAnUnfinishedFinalize`).
+* *The review starts anew.* The save that reopens a document ends every approval. When no content was saved since the
+  last version, it deletes all records of the review and empties the list. Otherwise, as after a finalize whose version
+  was not created, the list stays (<<saved-persons>>) and so does a request for changes, which is in no version yet;
+  only
+the
+  approvals are deleted (`ReviewTest#reopenedAfterAnUnfinishedFinalize`).
 * *An unfinished finalize.* A finalized state is on the branch with the save of its finalize, also when the version
   was not created (<<GDR-FORMS-5>>). `save` leaves such a state like every transition out of it. What becomes of the
   unfinished finalize depends on how far it came:
@@ -3947,8 +3944,8 @@ What counts as content is held once, for the revision and for the question wheth
 name a commit in addition, or alone, with `Change.reviewed(commitId)`: the commit must lie in the history of the tip and
 hold the revision of the tip, and so the named one. It binds a finalize to a commit whose signatures the application
 verified (xref:../../doc/duties.adoc#_signatures_at_run_time[Duties, Signatures at run time]). What commits lie between
-it
-and the tip does not matter: a verdict, a change of the state or the save of another entry leaves the revision as it is.
+it and the tip does not matter: a verdict, a change of the state or the save of another entry leaves the revision as it
+is.
 
 *Where it is checked.*
 
@@ -3972,9 +3969,8 @@ edits of content, and its caller holds no draft with changed content.
 
 *The generated output is not part of the revision.* The save of a finalize regenerates it from the approved content, and
 a change of a `report.adoc` alone between the named commit and the tip lets no unapproved content pass: the version
-holds
-the output the library generates. A record of the review that changes between the two is read on the tip the attempt
-commits on, and a further approval or a request for changes counts there (<<GDR-FORMS-20>>).
+holds the output the library generates. A record of the review that changes between the two is read on the tip the
+attempt commits on, and a further approval or a request for changes counts there (<<GDR-FORMS-20>>).
 
 *The form.* A revision is 64, a commit id 40 hexadecimal digits in lower case. Another text is the passed-on
 `MALFORMED` (`review: not a revision`, `review: not a full commit id`), and so is either on a transition on
@@ -3983,21 +3979,17 @@ take them too and are checked on every attempt the same way.
 
 *The resumed finalize.* A finalize that failed after its save has moved the tip itself. A retry that names the same
 revision or commit is resumed (<<GDR-FORMS-5>>) when the commit that entered the state has, as its first parent, a
-commit
-that holds what was reviewed, changed no content against it (`ContentChange`), and the tip holds the revision of the
-entering commit (`TransitionGuards.resumesReviewed`). The save of a finalize that names a revision never changes
-content,
-and the save of one without may, so a retry that names the revision before such a save is `CHANGED_SINCE_REVIEW` and
-does
-not finalize content its reviewer never saw.
+commit that holds what was reviewed, changed no content against it (`ContentChange`), and the tip holds the revision of
+the entering commit (`TransitionGuards.resumesReviewed`). The save of a finalize that names a revision never changes
+content, and the save of one without may, so a retry that names the revision before such a save is
+`CHANGED_SINCE_REVIEW` and does not finalize content its reviewer never saw.
 
 Tests: `NamedRevisionTest` for the revision: what it reads, the completion of a stage, the reserved directory, another
 revision on the tip, a commit beside it, content of the draft, a branch that moves during the call, the resumed finalize
 and the form. `ReviewedRevisionTest` for the commit: a reviewed tip finalized; a tip that moved before and during the
 call; content of the call's own; the form of the id; the resumed finalize; a retry onto the unfinished finalize of a
-call
-that saved content after the review; a numbered branch that moves with another entry; an entry of which a save changed
-only the mode of a file; a reviewed document whose file another writer made executable.
+call that saved content after the review; a numbered branch that moves with another entry; an entry of which a save
+changed only the mode of a file; a reviewed document whose file another writer made executable.
 
 [#GDR-FORMS-20]
 == GDR-FORMS-20: Review by Other Persons
@@ -4024,8 +4016,7 @@ Its acts are the transitions of that state:
 
 |`save` |`save`; the state stays |none: saving content during a review makes another revision
 |`approve` |`save`; the state stays. It records an approval |the performer saved no content since the last version and
-has
-given no verdict on the revision
+has given no verdict on the revision
 |`changes` |`save`; the state stays. It records a request for changes |that of `approve`
 |`finalize` |`finalize`, with identity verification; the state `finalized` leads to |the approvals the call asks, and no
 request for changes, on the revision
@@ -4036,9 +4027,8 @@ The engine keeps the review as an open call in the status; the state of the docu
 (<<status>>, `ReviewTest#stateOfTheDocument`).
 
 *The rights.* `review-right <act> <right>` on the calling state declares the right of an act, once per act. An act
-without
-one is open to every caller, and the default unit declares none (the owner's decision of 2027-01-01). The library fixes
-no name.
+without one is open to every caller, and the default unit declares none (the owner's decision of 2027-01-01). The
+library fixes no name.
 
 [[saved-persons]]*The persons who saved.* `editors` in the status lists the pseudonym of every person whose save changed
 content (`ContentChange`) since the last version, each once (`TransitionGuards.advance`). The save that changes content
@@ -4098,7 +4088,7 @@ possible transitions (<<possible-transitions>>):
 |`VERDICT_GIVEN`
 
 |`review.enough`
-|a request for changes on the revision, also with `approvals = 0`
+|a request for changes on the revision, also with `approvals = 0`; on any revision for a call that changes the content
 |`CHANGES_REQUESTED`
 |`CHANGES_REQUESTED`
 
@@ -4115,15 +4105,17 @@ revision. A person who approved may finalize. The save of a finalize that brings
 it.
 
 *Where they are checked.* On the clone, after the access check and before the verifier, so a person who may not perform
-an
-act is not asked to verify their identity; on every attempt of the save, as the step of the engine on the status, the
+an act is not asked to verify their identity; only the changed content of a finalize is
+first seen by its save. When they refuse the call there, once more after a fetch of the two branches: a document that
+left the state or the named revision meanwhile ends the call, also before the verifier
+(`ReviewTest#movedOnBeforeTheFetch`), and a fetch that fails ends it with its own outcome. Then on every attempt of the
+save, as the step of the engine on the status, the
 records and the revision of the tip the attempt commits on; and for a resumed finalize on the fetched clone, on the tip
 it finalizes. Two approvals given at the same time write two files: the save that loses its push is applied again on the
 tip with the other one, and both count (`ReviewTest#simultaneousApprovals`).
 
 *A finalize out of a finalized state*, `supersede` of the default workflow, in a unit that calls the review: it needs
-the
-same approvals of the revision of the tip, and is `APPROVALS_MISSING` when it brings changed content, also with
+the same approvals of the revision of the tip, and is `APPROVALS_MISSING` when it brings changed content, also with
 `approvals = 0`. With at least one approval, no other transition finalizes from a state that is not finalized (rule
 `document.review`, <<workflow-unit>>).
 
@@ -4135,8 +4127,7 @@ editor.
 
 The main class `VerifyFourEyes` holds every version in the history of a repository against its commits. The library
 decides a finalize by the list and the records in the tree; whoever may push can write such a file. The check runs
-beside
-`VerifySignatures` of `git-store`, without the application and without network access:
+beside `VerifySignatures` of `git-store`, without the application and without network access:
 
 [source,text]
 ----
@@ -4211,9 +4202,8 @@ repository is checked by a run of its own with the path of its entry.
 
 *What it checks.* A version is a reference `refs/tags/<collection>/<id>/v<n>` that points at the version commit of
 that document and number on `main`, by the rule of the store (`VersionTags`). Its tree holds the list
-(<<saved-persons>>)
-and the records. They are held against the commits in the history of the commit the version finalized (`Source-Commit`)
-that the version before does not hold:
+(<<saved-persons>>) and the records. They are held against the commits in the history of the commit the version
+finalized (`Source-Commit`) that the version before does not hold:
 
 * `EDITOR_MISSING`: a commit that changed content (`ContentChange`, against its first parent) names an `Actor` the list
   leaves out, or none. A commit past `DocumentTransitions` is found this way.
@@ -4325,14 +4315,12 @@ The class writes no reference, no object and no file, and logs nothing of its ow
 to one set of commits.
 
 Tests: `VerifyFourEyesTest` for the check: the five problems, versions of a per-document and a numbered kind, `--since`,
-a
-workflow that asks no approval, a kind without the rule whose schema is missing, a version commit that names no
+a workflow that asks no approval, a kind without the rule whose schema is missing, a version commit that names no
 transition, the usage errors and the exit codes, and the files of the repository unchanged by a run.
 `VerifyFourEyesCompletenessTest` for what a run saw, the signatures and the one read of the history.
 `ForeignVersionTagTest` for a tag with the name of a version that is none (`NOT_A_VERSION`), of a document and of a
 numbered entry on an alias with a path. `VersionRulesTest#versionsOfAnotherPathAreReported` for an alias with a path: a
-run
-without `--path` and one with another path print the version as not checked and exit `1`.
+run without `--path` and one with another path print the version as not checked and exit `1`.
 
 [#GDR-FORMS-21]
 == GDR-FORMS-21: Personal Data Marked in a Schema

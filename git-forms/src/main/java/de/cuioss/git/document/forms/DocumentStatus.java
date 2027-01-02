@@ -64,14 +64,12 @@ import org.jspecify.annotations.Nullable;
  * A document without the file is in the initial state of the unit. A file that cannot be decoded (too large, not
  * UTF-8, not YAML of the data model, no mapping, another key, a {@code unit} that is not {@code <id>@<version>}, a
  * {@code state} that is no string, calls or editors of another form) is the passed-on {@link StoreOutcome#MALFORMED},
- * its detail naming the
- * file and the rule. A status of another version of the unit is read through the migrations the unit declares: a
- * state the unit has stays, a state it declares a migration from moves. A status the unit has no place for, another
- * unit or a state it neither has nor migrates, is the passed-on {@link StoreOutcome#MALFORMED} with
- * {@value TransitionGuards#UNDECLARED}.
- * The file {@value DocumentLayout#DOCUMENT_FILE} holds no state: one whose reserved key is no mapping or holds
- * {@value Reserved#STATE_KEY} is the passed-on {@link StoreOutcome#MALFORMED} with {@value #NO_STATE}. No detail
- * names a state, a unit or another value (GDR-NFR-3).
+ * its detail naming the file and the rule. A status of another version of the unit is read through the migrations the
+ * unit declares: a state the unit has stays, a state it declares a migration from moves. A status the unit has no place
+ * for, another unit or a state it neither has nor migrates, is the passed-on {@link StoreOutcome#MALFORMED} with
+ * {@value TransitionGuards#UNDECLARED}. The file {@value DocumentLayout#DOCUMENT_FILE} holds no state: one whose
+ * reserved key is no mapping or holds {@value Reserved#STATE_KEY} is the passed-on {@link StoreOutcome#MALFORMED} with
+ * {@value #NO_STATE}. No detail names a state, a unit or another value (GDR-NFR-3).
  */
 final class DocumentStatus {
 

@@ -97,15 +97,14 @@ import org.jspecify.annotations.Nullable;
  * {@value #ALLOWED_SIGNERS} the run verifies the commits of {@code refs/heads/main} once
  * ({@link SignatureVerification#verify}, which follows every parent and every source commit a version names), and
  * a version whose check read a commit without a valid signature, the version commit included, is printed on standard
- * output as
- * {@code <reference> <version commit> }{@value #UNVERIFIED}{@code  <transition>} and ends the run with
- * {@value #SAME_PERSON}: such a commit may name any performer. A version that breaks the rule is printed as breaking
- * it whatever its signatures say. A key restricted to paths counts as the verification of the signatures counts it
- * (GDR-STORE-26). The file must come from the trusted CI configuration (a secret, a pinned file or the protected
- * base branch), never from the checkout of the repository being verified: this class does not check where the path
- * points, and a file taken from that checkout would let a change of the repository add a trusted key. A file that
- * cannot be read, and signatures that cannot be verified, end the run with {@value #FAILED}. Without the option the
- * run applies the rule to the trailers as they are and prints {@value #SIGNATURES_NOT_READ} on standard error.
+ * output as {@code <reference> <version commit> }{@value #UNVERIFIED}{@code  <transition>} and ends the run with
+ * {@value #SAME_PERSON}: such a commit may name any performer. A version that breaks the rule is printed as breaking it
+ * whatever its signatures say. A key restricted to paths counts as the verification of the signatures counts it
+ * (GDR-STORE-26). The file must come from the trusted CI configuration (a secret, a pinned file or the protected base
+ * branch), never from the checkout of the repository being verified: this class does not check where the path points,
+ * and a file taken from that checkout would let a change of the repository add a trusted key. A file that cannot be
+ * read, and signatures that cannot be verified, end the run with {@value #FAILED}. Without the option the run applies
+ * the rule to the trailers as they are and prints {@value #SIGNATURES_NOT_READ} on standard error.
  * <p>
  * The check reads the versions of every kind whose workflow calls the review of the library and asks at least one
  * approval ({@link DocumentUnits#reviewApprovals()}). The
@@ -730,14 +729,12 @@ public final class VerifyFourEyes {
                 List<ReviewRecord> removed = new ArrayList<>();
                 for (CloneReader.Introduced file : introduced) {
                     if (!file.blobId().equals(blobIds.get(file.path()))) {
-                        FormsResult<List<ReviewRecord>> then = ReviewRecords
-                                .read(source.files().savedCommit(file.commitId()), directory);
                         // a file that is no record was never a request
-                        Optional.ofNullable(then.value()).orElse(List.of()).stream()
-                                .filter(held -> held.verdict() == ReviewRecord.Verdict.CHANGES)
-                                .filter(held -> ReviewRecords.path(directory, held.id()).equals(file.path()))
-                                .filter(held -> file.actors().contains(held.by()))
-                                .forEach(held -> {
+                        Optional.ofNullable(ReviewRecords.at(source.files().savedCommit(file.commitId()), file.path(),
+                                directory).value())
+                                .filter(held -> held.verdict() == ReviewRecord.Verdict.CHANGES
+                                        && file.actors().contains(held.by()))
+                                .ifPresent(held -> {
                                     read.add(file.commitId());
                                     removed.add(held);
                                 });

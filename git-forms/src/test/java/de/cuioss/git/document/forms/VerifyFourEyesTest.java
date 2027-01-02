@@ -339,20 +339,22 @@ class VerifyFourEyesTest {
         seedMain(remote);
         var removed = document();
         var rewritten = document();
+        var forged = document();
         try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.REVIEWED_ONCE)) {
+            submitted(fixture, forged);
+            performed(onRevision(fixture, REVIEWER, forged, "approve"));
+            var invented = new ReviewRecord(Ulid.next(), "p-third", Instant.parse("2026-12-01T09:00:00Z"),
+                    ReviewRecord.Verdict.CHANGES, null, revision(fixture, forged));
+            pushed(remote, fixture, forged, new Performed("p-author", "changes"), Map.of(
+                    directory(forged) + "gdr/reviews/" + invented.id() + ".yaml", ReviewRecords.encode(invented)));
+            withoutRequest(remote, fixture, forged);
+            performed(onRevision(fixture, AUTHOR, forged, "finalize"));
             for (DocumentKey key : List.of(removed, rewritten)) {
                 submitted(fixture, key);
                 performed(onRevision(fixture, REVIEWER, key, "approve"));
                 performed(onRevision(fixture, THIRD, key, "changes"));
             }
-            var target = StoreReferences.target(removed);
-            var request = request(fixture, removed);
-            Map<String, byte[]> files = new LinkedHashMap<>();
-            files(remote.repository(), target).forEach((path, content) -> files.put(path, bytes(content)));
-            files.remove(ReviewRecords.path(removed.collection().name() + "/" + removed.id(), request.id()));
-            savedBy(remote.repository(), target, new Performed("p-author", "save"), files,
-                    Objects.requireNonNull(tip(remote.repository(), target)));
-            value(fixture.writer().fetch());
+            withoutRequest(remote, fixture, removed);
             var asked = request(fixture, rewritten);
             pushed(remote, fixture, rewritten, new Performed("p-third", "save"), Map.of(
                     ReviewRecords.path(rewritten.collection().name() + "/" + rewritten.id(), asked.id()),
@@ -366,7 +368,45 @@ class VerifyFourEyesTest {
 
         assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, sorted(line(remote, removed, "CHANGES_REQUESTED finalize"),
                 line(remote, rewritten, "CHANGES_REQUESTED finalize")), List.of()), ran,
-                "the commits hold the request");
+                "the commits hold the request, and none of a person who never made it");
+    }
+
+    /** Removes the one request for changes of a document on its branch, past the library. */
+    private static void withoutRequest(LocalRemote remote, Fixture fixture, DocumentKey key) {
+        var target = StoreReferences.target(key);
+        var request = request(fixture, key);
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files(remote.repository(), target).forEach((path, content) -> files.put(path, bytes(content)));
+        files.remove(directory(key) + "gdr/reviews/" + request.id() + ".yaml");
+        savedBy(remote.repository(), target, new Performed("p-author", "save"), files,
+                Objects.requireNonNull(tip(remote.repository(), target)));
+        value(fixture.writer().fetch());
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a request the library deleted with a reopening does not stand against a later version"
+            + " of the same content")
+    void requestOfAFormerVersion(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var key = document();
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.REVIEWED_ONCE)) {
+            submitted(fixture, key);
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, "First.\n"))));
+            performed(onRevision(fixture, THIRD, key, "changes"));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, "Second.\n"))));
+            performed(onRevision(fixture, REVIEWER, key, "approve"));
+            performed(onRevision(fixture, AUTHOR, key, "finalize"));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, "First.\n"))));
+            performed(perform(fixture, AUTHOR, key, "submit"));
+            performed(onRevision(fixture, REVIEWER, key, "approve"));
+            performed(onRevision(fixture, AUTHOR, key, "finalize"));
+        }
+
+        var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE), ALIAS);
+
+        assertAll(
+                () -> assertNotNull(tip(remote.repository(), StoreReferences.version(key, 2)), "two versions"),
+                () -> assertEquals(new Ran(VerifyFourEyes.DISTINCT, List.of(), List.of()), ran, "both are sound"));
     }
 
     /** The one request for changes of a document. */

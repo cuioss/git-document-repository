@@ -75,10 +75,9 @@ final class DocumentRules {
 
     /**
      * A transition {@value DocumentUnits#SAVE_ID} that leaves its state without reopening a finalized one, is on
-     * another
-     * mechanism than save or requires identity verification; and a reopening ({@value DocumentDialect#REOPEN_ACTION})
-     * by another transition, of a state that is not finalized or frozen, or into one that is finalized or offers no
-     * transition {@value DocumentUnits#SAVE_ID}.
+     * another mechanism than save or requires identity verification; and a reopening ({@value
+     * DocumentDialect#REOPEN_ACTION}) by another transition, of a state that is not finalized or frozen, or into one
+     * that is finalized or offers no transition {@value DocumentUnits#SAVE_ID}.
      */
     static final String SAVE_ACT = "document.save";
 

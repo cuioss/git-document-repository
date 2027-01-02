@@ -532,7 +532,11 @@ Separation of duties is the atom of the shipped review unit]; the limits of the 
   An approval of an earlier revision must not count, nor one of a person who saved content after it, also when a later
   save restores the approved content.
 * A request for changes of the revision must refuse its finalize, whatever number of approvals the workflow asks, until
-  the content changes. The two refusals must have outcomes of their own.
+  the content changes. A finalize that changes the content in its own call must be refused while a request of any
+  revision stands, since it may restore the content the request was made on. The two refusals must have outcomes of
+  their own.
+* Reopening a finalized document must end every approval. It must delete the other verdicts as well when no content was
+  saved since the last version, and must keep them otherwise.
 * Two verdicts given at the same time must both be recorded, or the later one refused with a reason.
 * The query of the possible transitions must give the reason for each refusal (<<GDR-FORMS-5>>).
 * The conditions must hold for the commit an act writes: every attempt of its save must read the tip it commits on, and
@@ -541,7 +545,8 @@ Separation of duties is the atom of the shipped review unit]; the limits of the 
 * A check must hold every version in the history of a repository whose workflow asks at least one approval against its
   commits, and run from CI without the application. It must report a list that leaves out the author of a commit that
   changed content since the version before, a record of a verdict that no commit of the person it names brought in, and
-  a version whose revision lacks an approval or has a request for changes. The authors are the trailers of the commits
+  a version whose revision lacks an approval or has a request for changes, one that was removed since the version
+  before included. The authors are the trailers of the commits
   (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13]).
 * What a version is must be decided by the rule of the store (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]), for the
   list and for the check alike: a Git tag that has the name of a version and is none must end no range of commits they

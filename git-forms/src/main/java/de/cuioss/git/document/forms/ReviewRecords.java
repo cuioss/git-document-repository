@@ -139,12 +139,7 @@ final class ReviewRecords {
     static FormsResult<List<ReviewRecord>> read(SaveStep.Attempt files, String directory) {
         List<ReviewRecord> records = new ArrayList<>();
         for (String path : files.tipBlobIds(inDirectory(directory)).keySet()) {
-            String name = path.substring(inDirectory(directory).length() + 1);
-            String id = name.endsWith(SUFFIX) ? name.substring(0, name.length() - SUFFIX.length()) : name;
-            if (!name.endsWith(SUFFIX) || !Ulid.isValid(id)) {
-                return malformed(path + ": not the name of a record");
-            }
-            FormsResult<ReviewRecord> held = decode(files.tipContent(path).orElse(new byte[0]), path, id);
+            FormsResult<ReviewRecord> held = at(files, path, directory);
             if (!held.isOk()) {
                 return new FormsResult<>(held.outcome(), null, held.detail());
             }
@@ -152,6 +147,23 @@ final class ReviewRecords {
         }
         records.sort(Comparator.comparing(ReviewRecord::at).thenComparing(ReviewRecord::id));
         return FormsResult.ok(List.copyOf(records));
+    }
+
+    /**
+     * Reads one record.
+     *
+     * @param files     the files
+     * @param path      the path of a file below the directory of the records
+     * @param directory the directory of the document or entry
+     * @return {@link FormsOutcome#OK} with the record, or the passed-on {@link StoreOutcome#MALFORMED} for a file that
+     *         is none
+     */
+    static FormsResult<ReviewRecord> at(SaveStep.Attempt files, String path, String directory) {
+        String name = path.substring(inDirectory(directory).length() + 1);
+        String id = name.endsWith(SUFFIX) ? name.substring(0, name.length() - SUFFIX.length()) : name;
+        return name.endsWith(SUFFIX) && Ulid.isValid(id)
+                ? decode(files.tipContent(path).orElse(new byte[0]), path, id)
+                : malformed(path + ": not the name of a record");
     }
 
     /** Reads the content of the file of a record. */

@@ -78,12 +78,10 @@ xref:doc/usage.adoc#_setup[Using `git-forms`, Setup].
 |`VerifyOutput` |The CI main class of the output check
 |`ListDocuments` |The main class that lists the documents and entries of a repository
 |`VerifyFourEyes` |The CI main class that reports the versions whose commits do not bear out their approvals, the tags
-of
-the name of a version that are none and the versions it could not check
+of the name of a version that are none and the versions it could not check
 |`DocumentDialect` |The words a workflow unit may hold: the clauses of the library, and those an application adds
 |`DocumentUnits` |States and transitions of one workflow unit, with its frozen states and the review it calls; the
-default
-unit
+default unit
 |`StageSet` |Deadlines and stages of one file; the default deadlines
 |`DocumentDefinition` |Kind, schema, unit, stages and template of one kind of document, built by `of`
 |`Transition` |One transition of a workflow, an act of the review included

@@ -46,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
 
 
 import de.cuioss.git.document.core.GitTreeEdit;
@@ -496,6 +497,9 @@ class ReviewTest {
                     () -> assertEquals(List.of(Verdict.CHANGES), left, "the approval ends, the request is kept"),
                     () -> assertEquals(APPROVALS_MISSING, unapproved, "the former approval does not count"),
                     () -> assertEquals(1, version(act(fixture, AUTHOR, key, "finalize")), "approved anew"));
+            assertEquals(0, PlacedFixtures.fourEyes(PlacedFixtures.gitDir(remote), PlacedFixtures.configuration(temp,
+                            "reopened", DocumentTransitionsTest.perDocument(), IntegrityFixtures.REVIEWED_ONCE),
+                    PlacedFixtures.ALIAS).code(), "a sound version beside the request of another revision");
         }
     }
 
@@ -515,6 +519,72 @@ class ReviewTest {
 
             assertEquals(1, version(finalized), "the approval is fetched before the finalize is refused");
         }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a call the fetched clone refuses, since another instance changed or finalized the document,"
+            + " ends before the verifier")
+    void movedOnBeforeTheFetch(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var changed = document();
+        var finalized = document();
+        var verified = new AtomicInteger();
+        IdentityVerifier counting = request -> {
+            verified.incrementAndGet();
+            return VerificationResult.VERIFIED;
+        };
+        var elsewhere = Files.createDirectory(temp.resolve("elsewhere"));
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(IntegrityFixtures.workflow(
+                     IntegrityFixtures.REVIEWED_ONCE)), new TestSigning(Integer.MAX_VALUE), counting);
+             var other = IntegrityFixtures.open(elsewhere, remote, IntegrityFixtures.REVIEWED_ONCE)) {
+            submitted(fixture, changed);
+            submitted(fixture, finalized);
+            var seen = Objects.requireNonNull(fixture.transitions().revision(changed).value()).commitId();
+            value(other.writer().fetch());
+            performed(other.perform(AUTHOR, ATTESTATION, changed, "save", List.of(summary(changed, "Changed.\n"))));
+            performed(act(other, REVIEWER, finalized, "approve"));
+            performed(act(other, AUTHOR, finalized, "finalize"));
+
+            var ofTheFormer = perform(fixture, AUTHOR, changed, "finalize",
+                    Change.of(List.of(), "Review").reviewed(seen));
+            var again = act(fixture, AUTHOR, finalized, "finalize");
+
+            assertAll(
+                    () -> assertEquals(FormsOutcome.CHANGED_SINCE_REVIEW, ofTheFormer.outcome(), "other content"),
+                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, again.outcome(), "another state"),
+                    () -> assertEquals(0, verified.get(), "nobody verifies for a call that is refused"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-18: a file that is no verdict stops no reopening after a finalize that made no version")
+    void reopenedBesideAnUnreadableVerdict(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        // submit, approve and the save of the finalize are signed, the version commit is not
+        var signing = new TestSigning(3);
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.REVIEWED_ONCE, signing)) {
+            submitted(fixture, key);
+            performed(act(fixture, REVIEWER, key, "approve"));
+            act(fixture, AUTHOR, key, "finalize");
+            signing.allowEvery();
+            pushedVerdict(remote, fixture, key);
+
+            performed(perform(fixture, AUTHOR, key, "save"));
+
+            assertEquals("draft", Objects.requireNonNull(fixture.transitions().possible(AUTHOR, key).value()).state(),
+                    "back to editing");
+        }
+    }
+
+    /** Pushes a file that is no record below the directory of the verdicts, past the library. */
+    private static void pushedVerdict(LocalRemote remote, Fixture fixture, DocumentKey key) {
+        var target = StoreReferences.target(key);
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files(remote.repository(), target).forEach((path, text) -> files.put(path, bytes(text)));
+        files.put(directory(key) + "gdr/reviews/" + Ulid.next() + ".yaml", bytes("by: [\n"));
+        commit(remote.repository(), target, files, Objects.requireNonNull(tip(remote.repository(), target)));
+        value(fixture.writer().fetch());
     }
 
     @Test
@@ -545,13 +615,7 @@ class ReviewTest {
         var key = document();
         try (var fixture = open(remote, 1)) {
             submitted(fixture, key);
-            Map<String, byte[]> files = new LinkedHashMap<>();
-            files(remote.repository(), StoreReferences.target(key))
-                    .forEach((path, text) -> files.put(path, bytes(text)));
-            files.put(directory(key) + "gdr/reviews/" + Ulid.next() + ".yaml", bytes("by: [\n"));
-            commit(remote.repository(), StoreReferences.target(key), files,
-                    Objects.requireNonNull(tip(remote.repository(), StoreReferences.target(key))));
-            value(fixture.writer().fetch());
+            pushedVerdict(remote, fixture, key);
 
             var approved = act(fixture, REVIEWER, key, "approve");
             var finalized = act(fixture, AUTHOR, key, "finalize");

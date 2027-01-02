@@ -248,11 +248,9 @@ so it needs both in full:
 * A repository with a shallow boundary ends the run with the exit code `2`: a save behind the boundary could
   not be seen.
 * A clone without tags holds no version. A run over kinds whose workflow asks approvals that finds no version of any of
-  them ends
-  with `2`, or with `1` when it has a finding.
+  them ends with `2`, or with `1` when it has a finding.
 * The first line of a run counts the kinds whose workflow asks approvals and the versions it checks. The operator
-  compares them with
-  what the repository holds: a clone with only some of its tags passes with a lower number.
+  compares them with what the repository holds: a clone with only some of its tags passes with a lower number.
 
 The operator runs the check on a clone with the whole history and all tags. That is the mirror clone the verification
 of `git-store` uses

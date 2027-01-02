@@ -223,8 +223,7 @@ guides and the concept pages its row names.
 
 Steps 1 to 4 are built. A state has no right: a unit that declares one is refused. The reopening is the act `save`
 of a finalized state, a call names a revision, and the review is the shipped unit. The frozen state is the one of
-ADR-0016,
-a clause of the dialect that refuses every write, until step 5 has landed.
+ADR-0016, a clause of the dialect that refuses every write, until step 5 has landed.
 
 [cols="1,4,3",options="header"]
 |===

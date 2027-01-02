@@ -50,20 +50,19 @@ import org.jspecify.annotations.Nullable;
  * writer, so the clone mirrors the remote's versions, and only when its state was entered from the transition's
  * {@code from} by a commit that names the transition, {@link TransitionContext#enteredThrough}, and no version holds
  * that commit, {@link TransitionContext#finalizeComplete}), the calls of the {@link AccessCheck} for the rights the
- * workflow declares
- * ({@link AccessGate}: the right of the transition, and the right of the transition {@code save} of the current state
- * when the call changes the content by its edits or by changed content of the caller's draft), the rules of {@link TransitionGuards} on the
- * clone (a frozen state, a reviewed revision, the conditions of the review), before the verifier, the one call of the
- * {@link IdentityVerifier} for a transition that requires
- * verification, before anything is written and outside every lock of the store, for a resumed finalize before the
- * fetch and never a second time, and the mechanism through {@link TransitionSave}, which checks the saved tip of a
- * resumed finalize as a finalize checks its data, {@code required} included, before it finalizes it. It runs a
- * {@code complete} or {@code reopen} of a stage the same way ({@link #operate}): the current state, the lookup of the
- * stage, the rights of the operation and of the transition {@code save} of the state, the one call of the verifier when the stage requires it for
- * the operation, and the save of the self-loop of the current state. {@link #possible} answers what a caller may do
- * in the current state without doing it. Every result of a transition or stage operation is logged as
- * {@code GIT_FORMS-2} or {@code GIT_FORMS-3} with the mechanism and the commit id or the name of the outcome only,
- * under the logger of {@link DocumentTransitions}.
+ * workflow declares ({@link AccessGate}: the right of the transition, and the right of the transition {@code save} of
+ * the current state when the call changes the content by its edits or by changed content of the caller's draft), the
+ * rules of {@link TransitionGuards} on the clone (a frozen state, a reviewed revision, the conditions of the review),
+ * before the verifier, the one call of the {@link IdentityVerifier} for a transition that requires verification, before
+ * anything is written and outside every lock of the store, for a resumed finalize before the fetch and never a second
+ * time, and the mechanism through {@link TransitionSave}, which checks the saved tip of a resumed finalize as a
+ * finalize checks its data, {@code required} included, before it finalizes it. It runs a {@code complete} or {@code
+ * reopen} of a stage the same way ({@link #operate}): the current state, the lookup of the stage, the rights of the
+ * operation and of the transition {@code save} of the state, the one call of the verifier when the stage requires it
+ * for the operation, and the save of the self-loop of the current state. {@link #possible} answers what a caller may do
+ * in the current state without doing it. Every result of a transition or stage operation is logged as {@code
+ * GIT_FORMS-2} or {@code GIT_FORMS-3} with the mechanism and the commit id or the name of the outcome only, under the
+ * logger of {@link DocumentTransitions}.
  */
 final class TransitionRunner {
 
@@ -502,12 +501,10 @@ final class TransitionRunner {
 
     /**
      * Admits a transition found in the current state: the form of what it names as reviewed (GDR-FORMS-19), the refusal
-     * of
-     * changed content in a state without the transition {@code save}, its own right, then the right of that
-     * transition when the call saves changed content, then, on the clone and before the verifier,
-     * the files the draft of the caller changes (GDR-FORMS-22), the reviewed revision and, when the clone holds what
-     * the
-     * call names, the conditions of the review (GDR-FORMS-20). The save checks them again on every attempt.
+     * of changed content in a state without the transition {@code save}, its own right, then the right of that
+     * transition when the call saves changed content, then, on the clone and before the verifier, the files the draft
+     * of the caller changes (GDR-FORMS-22), the reviewed revision and, when the clone holds what the call names, the
+     * conditions of the review (GDR-FORMS-20). The save checks them again on every attempt.
      *
      * @param invocation the caller, its pseudonym and the key of the call
      * @param found      the transition
@@ -534,16 +531,16 @@ final class TransitionRunner {
         }
         Optional<TransitionGuards.Refused> barred;
         try {
-            barred = context.foreignDraft(pseudonym, key);
-            if (barred.isEmpty()) {
-                barred = context.guards().movedOn(key, change, context.tipOf(key));
-            }
+            barred = context.foreignDraft(pseudonym, key)
+                    .or(() -> context.guards().movedOn(key, change, context.tipOf(key)));
             if (barred.isEmpty() && unreviewed(found, pseudonym, key, change).isPresent()) {
                 StoreResult<List<String>> fetched = writer.fetchFor(branchesOf(key));
                 if (!fetched.isOk()) {
                     return new Ended(mechanism, TransitionOutcomes.passOn(fetched));
                 }
-                barred = unreviewed(found, pseudonym, key, change);
+                barred = leftMeanwhile(found, key)
+                        .or(() -> context.guards().movedOn(key, change, context.tipOf(key)))
+                        .or(() -> unreviewed(found, pseudonym, key, change));
             }
         } catch (ReadFailure e) {
             return new Ended(mechanism, TransitionOutcomes.readFailed(e));
@@ -562,6 +559,18 @@ final class TransitionRunner {
         @Nullable String tip = context.tipOf(key);
         return context.guards().decides(key, change, tip)
                 ? context.guards().unreviewed(found, pseudonym, key, tip) : Optional.empty();
+    }
+
+    /** The refusal of a transition whose state the fetched document has left. */
+    private Optional<TransitionGuards.Refused> leftMeanwhile(Transition found, DocumentKey key) {
+        FormsResult<String> current = context.currentState(key, context.documentPath(key));
+        if (!current.isOk()) {
+            return Optional.of(new TransitionGuards.Refused(current.outcome(),
+                    Objects.requireNonNull(current.detail())));
+        }
+        return found.from().equals(current.value()) ? Optional.empty()
+                : Optional.of(new TransitionGuards.Refused(FormsOutcome.TRANSITION_REFUSED,
+                DocumentTransitions.NOT_IN_CURRENT_STATE));
     }
 
     /**
