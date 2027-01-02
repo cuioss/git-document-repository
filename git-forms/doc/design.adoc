@@ -29,11 +29,8 @@ its only module dependency. It holds:
 
 Its closed outcome list is `FormsOutcome`, its result `FormsResult`, and it has its own log messages
 (xref:../../doc/requirements/general.adoc#GDR-GEN-3[GDR-GEN-3],
-xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of `FormsOutcome`:
-`OK`, `INVALID`, `MANDATORY_FIELDS_MISSING`, `MISMATCH`, `TRANSITION_REFUSED`, `ACCESS_DENIED`, `DOCUMENT_FROZEN`,
-`CHANGED_SINCE_REVIEW`, `SAME_PERSON`, `VERDICT_GIVEN`, `APPROVALS_MISSING`, `CHANGES_REQUESTED`,
-`IDENTITY_NOT_VERIFIED`, `SAVED_NOT_FINALIZED` and `STAGES_OPEN`. It passes on the outcomes of the store, `MALFORMED`
-among them. Every requirement <<GDR-FORMS-1>> to <<GDR-FORMS-22>> is implemented.
+xref:../../doc/requirements/general.adoc#GDR-GEN-4[GDR-GEN-4]). The code returns every outcome of `FormsOutcome`
+and passes on the outcomes of the store, `MALFORMED` among them. Every requirement <<GDR-FORMS-1>> to <<GDR-FORMS-22>> is implemented.
 
 Rationale: xref:../../doc/concepts/schema-driven-documents.adoc[Schema-Driven Documents]. Requirements:
 xref:../../doc/requirements/git-forms.adoc[`git-forms` Requirements]. Usage: xref:usage.adoc[Using `git-forms`].
@@ -2779,9 +2776,11 @@ state review
             performed -> approved
 ----
 
-The example, two states of the default workflow with the clause `step-up`, deviates from the default both ways: submission into review
-requires identity verification, and approval, a finalize, does not. The workflow decides only where verification is required; how the identity is verified is the application's
-decision
+The example, two states of a workflow an application declares without the call of the review, sets the clause `step-up`
+against the default both ways: `submit`, a save, requires identity verification, and `approve`, a finalize, does not.
+The acts of `document.review` (<<GDR-FORMS-20>>) belong to the library's unit, and a workflow that calls it sets no
+clause on them: `finalize` requires verification, the others do not. The workflow decides only where verification is
+required; how the identity is verified is the application's decision
 (xref:../../doc/adr/0009-The_libraries_record_the_attestation_of_an_application_and_call_its_verifier_and_never_interpret_either.adoc[ADR-0009]).
 
 The clause is `step-up`, with the word `yes` or `no`: the transition asks the user to prove their identity again,
@@ -2789,8 +2788,9 @@ whatever the application takes as proof. `DocumentUnits.parse` resolves every `T
 the unit, from the clause or the default (`Transition.defaultStepUp`: required for `finalize`, not for the others).
 It refuses `step-up yes` on an `intermediate-save` transition with the rule `document.intermediate-save`
 (<<workflow-unit>>). The library has no verification setting of its own: no switch, no accepted method, no maximum
-age. An application that wants no verification declares `step-up no` on every transition, or passes its own verifier
-that returns `VERIFIED`.
+age. An application that wants no verification declares `step-up no` on every transition on `finalize`, or passes its own
+verifier that returns `VERIFIED`. A workflow that calls `document.review` always needs a verifier, since the `finalize`
+of the review requires verification.
 
 *The seam.* `IdentityVerifier` is a functional interface of the application with the one method
 `verifyIdentity(VerificationRequest)`. The record `VerificationRequest(attestation, pseudonym, key, transition,

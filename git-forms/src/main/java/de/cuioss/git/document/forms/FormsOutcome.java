@@ -86,9 +86,10 @@ public enum FormsOutcome implements FormsResult.Outcome {
     DOCUMENT_FROZEN,
 
     /**
-     * Changed since the review: raised by a transition performed with the commit its reviewer saw (GDR-FORMS-19) when
-     * the tip of the branch is no longer that commit, or when the call would save content of its own; the detail names
-     * the rule, never data, and nothing is saved.
+     * Changed since the review: raised by a transition that names the revision or the commit its actor saw
+     * (GDR-FORMS-19) when the document is not at that revision or no longer holds the content of that commit, when the
+     * commit is not in the history of the tip, or when the call would save content of its own. A later commit that
+     * leaves the content as it is raises nothing. The detail names the rule, never data, and nothing is saved.
      */
     CHANGED_SINCE_REVIEW,
 

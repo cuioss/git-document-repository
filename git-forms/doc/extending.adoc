@@ -148,7 +148,9 @@ application with its own `Attestation` type reads its values back from `request.
 on `finalize`, otherwise where `step-up yes` is declared on a transition, or `step-up: true` on `complete` or `reopen`
 of a stage.
 To verify nothing, declare `step-up no` on every transition on `finalize`, and `step-up yes` on no transition and
-`step-up: true` on no stage operation, or pass a verifier that returns `VERIFIED`.
+`step-up: true` on no stage operation, or pass a verifier that returns `VERIFIED`. A workflow that calls
+`document.review`, as the default one does, has the second way only: the `finalize` of the review requires verification,
+and the calling workflow sets no `step-up` on it.
 
 *Failure behaviour.*
 
