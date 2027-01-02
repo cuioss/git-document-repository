@@ -119,8 +119,7 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   unit that declares it otherwise must be refused on loading. The acts of a review the unit calls (<<GDR-FORMS-20>>)
   count as transitions of the unit. A value of the application on a state or a transition must be a clause that an
   extension of
-the
-  dialect declares; every other unknown word must be refused on loading. An id that starts with `gdr-` is reserved
+  the dialect declares; every other unknown word must be refused on loading. An id that starts with `gdr-` is reserved
   for the library and must be refused on loading.
 * Stages and deadlines must be declared in a file of their own. There a key that starts with `x-` must be kept for
   the application and never read, and every other unknown key must be refused on loading. A condition takes no key of

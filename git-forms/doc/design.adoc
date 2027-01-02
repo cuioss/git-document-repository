@@ -4151,8 +4151,7 @@ only those whose workflow calls the review and asks at least one approval are re
   a kind that asks approvals and has no version is named on standard error, `INCOMPLETE <kind>: no version to check`,
   which changes no exit code (`VerifyFourEyesTest#kindWithoutAVersionIsNamed`). A finding of the same run, as a tag of
   the
-name of
-  a version that is none, keeps the exit code `1`.
+  name of a version that is none, keeps the exit code `1`.
 * An alias of which no kind asks approvals has nothing to check: `kinds=0 versions=0` and the exit code `0`.
 
 Tests: `VerifyFourEyesCompletenessTest#printsWhatItChecked`, `#aCloneThatDoesNotHoldEverythingDoesNotPass` (a

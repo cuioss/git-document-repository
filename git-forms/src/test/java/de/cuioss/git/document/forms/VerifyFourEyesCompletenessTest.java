@@ -27,7 +27,6 @@ import static de.cuioss.git.document.forms.DocumentTransitionsTest.value;
 import static de.cuioss.git.document.forms.IntegrityFixtures.AUTHOR;
 import static de.cuioss.git.document.forms.IntegrityFixtures.REVIEWER;
 import static de.cuioss.git.document.forms.IntegrityFixtures.WORKFLOW;
-import static de.cuioss.git.document.forms.IntegrityFixtures.complete;
 import static de.cuioss.git.document.forms.IntegrityFixtures.perform;
 import static de.cuioss.git.document.forms.IntegrityFixtures.performed;
 import static de.cuioss.git.document.forms.IntegrityFixtures.submitted;

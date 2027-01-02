@@ -215,13 +215,13 @@ class DocumentStatusTest {
                     Arguments.of("an open call", "unit: default@1\nstate: review\ncalls: [" + MARKER + "]\n",
                             STATUS + ": calls: not the open calls of a document"),
                     Arguments.of("two open calls", "unit: default@1\nstate: asked\ncalls:\n"
-                                    + "  - { unit: a@1, entry: e, state: s, args: {} }\n".repeat(2),
+                            + "  - { unit: a@1, entry: e, state: s, args: {} }\n".repeat(2),
                             STATUS + ": calls: not the open calls of a document"),
                     Arguments.of("a call without its entry", "unit: default@1\nstate: asked\ncalls:\n"
-                                    + "  - { unit: a@1, state: s, args: {} }\n",
+                            + "  - { unit: a@1, state: s, args: {} }\n",
                             STATUS + ": calls: not the open calls of a document"),
                     Arguments.of("an argument that is no number", "unit: default@1\nstate: asked\ncalls:\n"
-                                    + "  - { unit: a@1, entry: e, state: s, args: { approvals: " + MARKER + " } }\n",
+                            + "  - { unit: a@1, entry: e, state: s, args: { approvals: " + MARKER + " } }\n",
                             STATUS + ": calls: not the open calls of a document"),
                     Arguments.of("editors that are no list", "unit: default@1\nstate: review\neditors: " + MARKER + "\n",
                             STATUS + ": editors: not a list of non-blank strings, each once"),

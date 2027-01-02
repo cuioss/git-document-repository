@@ -72,6 +72,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The review the library ships (GDR-FORMS-20) against a {@code git-testing} local remote: a finalize takes the
@@ -374,7 +376,7 @@ class ReviewTest {
                     () -> assertFalse(String.join("\n", IntegrityFixtures.trailers(remote.repository(),
                             ObjectId.fromString(commit))).contains("somebody"), "no trailer"),
                     () -> assertTrue(List.copyOf(TestLoggerFactory.getTestHandler().getRecords()).stream()
-                            .noneMatch(logged -> String.valueOf(logged.getMessage()).contains("somebody")),
+                                    .noneMatch(logged -> String.valueOf(logged.getMessage()).contains("somebody")),
                             "no log line"));
         }
     }
@@ -510,7 +512,7 @@ class ReviewTest {
         var key = document();
         var elsewhere = Files.createDirectory(temp.resolve("elsewhere"));
         try (var fixture = open(remote, 1); var other = IntegrityFixtures.open(elsewhere, remote,
-                IntegrityFixtures.REVIEWED_ONCE)) {
+                     IntegrityFixtures.REVIEWED_ONCE)) {
             submitted(fixture, key);
             value(other.writer().fetch());
             performed(act(other, REVIEWER, key, "approve"));
@@ -521,13 +523,13 @@ class ReviewTest {
         }
     }
 
-    @Test
+    @ParameterizedTest(name = "finalized elsewhere: {0}")
+    @ValueSource(booleans = {false, true})
     @DisplayName("GDR-FORMS-20: a call the fetched clone refuses, since another instance changed or finalized the document,"
             + " ends before the verifier")
-    void movedOnBeforeTheFetch(@Remote LocalRemote remote) throws Exception {
+    void movedOnBeforeTheFetch(boolean finalized, @Remote LocalRemote remote) throws Exception {
         seedMain(remote);
-        var changed = document();
-        var finalized = document();
+        var key = document();
         var verified = new AtomicInteger();
         IdentityVerifier counting = request -> {
             verified.incrementAndGet();
@@ -537,21 +539,21 @@ class ReviewTest {
         try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(IntegrityFixtures.workflow(
                      IntegrityFixtures.REVIEWED_ONCE)), new TestSigning(Integer.MAX_VALUE), counting);
              var other = IntegrityFixtures.open(elsewhere, remote, IntegrityFixtures.REVIEWED_ONCE)) {
-            submitted(fixture, changed);
-            submitted(fixture, finalized);
-            var seen = Objects.requireNonNull(fixture.transitions().revision(changed).value()).commitId();
+            submitted(fixture, key);
+            var seen = Objects.requireNonNull(fixture.transitions().revision(key).value()).commitId();
             value(other.writer().fetch());
-            performed(other.perform(AUTHOR, ATTESTATION, changed, "save", List.of(summary(changed, "Changed.\n"))));
-            performed(act(other, REVIEWER, finalized, "approve"));
-            performed(act(other, AUTHOR, finalized, "finalize"));
+            if (finalized) {
+                performed(act(other, REVIEWER, key, "approve"));
+                performed(act(other, AUTHOR, key, "finalize"));
+            } else {
+                performed(other.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, "Changed.\n"))));
+            }
 
-            var ofTheFormer = perform(fixture, AUTHOR, changed, "finalize",
-                    Change.of(List.of(), "Review").reviewed(seen));
-            var again = act(fixture, AUTHOR, finalized, "finalize");
+            var refused = perform(fixture, AUTHOR, key, "finalize", Change.of(List.of(), "Review").reviewed(seen));
 
             assertAll(
-                    () -> assertEquals(FormsOutcome.CHANGED_SINCE_REVIEW, ofTheFormer.outcome(), "other content"),
-                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, again.outcome(), "another state"),
+                    () -> assertEquals(finalized ? FormsOutcome.TRANSITION_REFUSED : FormsOutcome.CHANGED_SINCE_REVIEW,
+                            refused.outcome(), "another state, or other content"),
                     () -> assertEquals(0, verified.get(), "nobody verifies for a call that is refused"));
         }
     }
@@ -642,7 +644,7 @@ class ReviewTest {
             var listed = PlacedFixtures.run((out, err) -> ListDocuments.run(new String[]{
                     PlacedFixtures.gitDir(remote), configuration, PlacedFixtures.ALIAS}, out, err));
             try (var index = value(StoreIndex.open(fixture.writer(),
-                    DocumentIndex.contributors(List.of(definition))))) {
+                         DocumentIndex.contributors(List.of(definition))))) {
                 var documents = new DocumentIndex(List.of(definition), index, fixture.bareClone(), new TestCatalogs());
 
                 assertAll(

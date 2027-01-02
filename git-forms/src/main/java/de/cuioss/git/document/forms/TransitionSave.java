@@ -458,7 +458,7 @@ final class TransitionSave {
         }
         return entered.isOk()
                 ? finalizeVersion(call, call.key(),
-                        new Pin(tipCommitId, Objects.requireNonNull(entered.value()).orElse(tipCommitId)), null, receipt)
+                new Pin(tipCommitId, Objects.requireNonNull(entered.value()).orElse(tipCommitId)), null, receipt)
                 : TransitionOutcomes.notPerformed(entered);
     }
 

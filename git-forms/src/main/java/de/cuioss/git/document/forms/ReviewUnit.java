@@ -202,7 +202,7 @@ final class ReviewUnit {
 
         /** The performer of a verdict saved content since the last version. */
         SAVED_CONTENT("saved-content", FormsOutcome.SAME_PERSON, PossibleTransitions.Reason.SAVED_CONTENT,
-                "review: the performer saved content since the last version"),
+            "review: the performer saved content since the last version"),
 
         /** The performer of a verdict has given one on the revision. */
         VERDICT_GIVEN("verdict-given", FormsOutcome.VERDICT_GIVEN, PossibleTransitions.Reason.VERDICT_GIVEN,

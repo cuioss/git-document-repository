@@ -367,7 +367,7 @@ class VerifyFourEyesTest {
         var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE), ALIAS);
 
         assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, sorted(line(remote, removed, "CHANGES_REQUESTED finalize"),
-                line(remote, rewritten, "CHANGES_REQUESTED finalize")), List.of()), ran,
+                        line(remote, rewritten, "CHANGES_REQUESTED finalize")), List.of()), ran,
                 "the commits hold the request, and none of a person who never made it");
     }
 

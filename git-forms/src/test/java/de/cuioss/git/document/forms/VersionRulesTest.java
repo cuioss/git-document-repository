@@ -49,7 +49,6 @@ import de.cuioss.git.document.forms.DocumentTransitions.Result;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.Fixture;
 import de.cuioss.git.document.forms.DocumentTransitionsTest.TestSigning;
 import de.cuioss.git.document.forms.PlacedFixtures.Ran;
-import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
@@ -268,7 +267,7 @@ class VersionRulesTest {
      */
     private String finalized(LocalRemote remote, Kind kind, boolean approved) {
         try (var fixture = PlacedFixtures.open(temp, remote, kind, IntegrityFixtures.workflow(
-                approved ? IntegrityFixtures.REVIEWED_ONCE : IntegrityFixtures.WORKFLOW))) {
+                     approved ? IntegrityFixtures.REVIEWED_ONCE : IntegrityFixtures.WORKFLOW))) {
             DocumentKey key = ForeignVersionTagTest.submitted(fixture, kind).key();
             if (approved) {
                 IntegrityFixtures.approved(fixture, REVIEWER, key);
