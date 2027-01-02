@@ -22,6 +22,7 @@ that up to three plans run at once. It is done when every finding is fixed, refu
 
 - PLAN-09 — shipped 2027-01-02 (#316 `7dded25e`, landings/PLAN-09.md), no blocker. What it left is deliverable 5 of PLAN-08.
 - PLAN-01, PLAN-05, PLAN-07 — ready: PLAN-64 (#317), PLAN-65 (#314) and PLAN-66 (#315) of `libraries-iteration-2` have landed.
+- PLAN-01 and PLAN-05 share four files: `doc/duties.adoc`, `doc/module-reference.adoc`, `git-store/doc/design.adoc` and `AnchorVerificationTest`. Whoever lands later takes `main` in.
 - PLAN-04, PLAN-10 — the last two; PLAN-10 rewrites documents above all modules, so it follows the modules.
 
 ## Questions for the owner

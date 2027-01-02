@@ -67,6 +67,7 @@ None known. A question that comes up in the run goes to the owner through the qu
 ## Claim Labels
 
 - OBSERVED: every finding listed here applies at `436cda02`; the place is named under `now` in _Verified Findings_, by reading, without a build or a test run.
+  - verdict: corroborated | checked_at: 7dded25e | by: quality-report/cleanup | rescoped: n/a | evidence: entries whose named files changed since 436cda02 were read again by a read-only leaf; changed entries corrected in the spec
 - OBSERVED: nothing in `git-core` or `git-store` deletes `incoming_*.pack`, `insert_*` or `noz*.tmp` — read by search at `436cda02`.
 - HYPOTHESIS: under the exclusive lock of the expiry no upload of this process writes such a file — confirm/refute at `git-store/src/main/java/de/cuioss/git/document/store/DraftExpiry.java` § the lock it takes (verify-at-outline).
 
@@ -117,12 +118,12 @@ None known. A question that comes up in the run goes to the owner through the qu
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-01, PLAN-05
-- Overlaps with: `libraries-iteration-2` PLAN-65, which changes the same classes and must have landed; the documents of `git-store` with PLAN-05 and PLAN-04, which run before and after
+- Overlaps with: `libraries-iteration-2` PLAN-65, which changes the same classes and has landed (#314); the documents of `git-store` with PLAN-05 and PLAN-04, which run before and after
 - Adjacent to: index, listeners and signatures (PLAN-04)
 
 ## Verified Findings
 
-Checked at `436cda02` against code, tests and documents. Line numbers move with every merge: look for the symbol.
+Checked at `436cda02`, and again at `7dded25e` where a named file had changed, against code, tests and documents. Line numbers move with every merge: look for the symbol.
 The full report, with the evidence of each finding, is in the ledger worktree, at
 `.plan/orchestrator/quality-report/quality-report/`; reading it is optional.
 

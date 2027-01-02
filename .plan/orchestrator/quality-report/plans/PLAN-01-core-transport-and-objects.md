@@ -73,6 +73,7 @@ None known. A question that comes up in the run goes to the owner through the qu
 ## Claim Labels
 
 - OBSERVED: every finding listed here applies at `436cda02`; the place is named under `now` in _Verified Findings_, by reading, without a build or a test run.
+  - verdict: corroborated | checked_at: 7dded25e | by: quality-report/cleanup | rescoped: n/a | evidence: entries whose named files changed since 436cda02 were read again by a read-only leaf; changed entries corrected in the spec
 - OBSERVED: `doc/duties.adoc` is the only file outside the report and the ledger that links into it — read by `git grep quality-report` at `436cda02`.
 - HYPOTHESIS: `connection.configure(null, null, null)` restores the verifying defaults of the JDK — confirm/refute by a test at `git-core/src/main/java/de/cuioss/git/document/core/JGitRepositoryOperations.java` § `VerifyingSession` (verify-at-outline).
 - HYPOTHESIS: a fixture exists that triggers the SHA-1 collision detection behind a blob header — confirm/refute at `git-core/src/test/java/de/cuioss/git/document/core/InCoreWriterTest.java` § `CORE-B-14`; without one the case is left out and named (verify-at-outline).
@@ -117,16 +118,19 @@ None known. A question that comes up in the run goes to the owner through the qu
 - OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/AnchorVerificationTest.java`
 - HYPOTHESIS: `git-core/src/main/java/de/cuioss/git/document/core/TextChecks.java` — new file
 - HYPOTHESIS: `git-core/src/test/java/de/cuioss/git/document/core/TextChecksTest.java` — new file
+- OBSERVED: `git-core/src/main/java/de/cuioss/git/document/core/NotesChain.java`
+- OBSERVED: `git-core/src/test/java/de/cuioss/git/document/core/NotesChainTest.java`
+- OBSERVED: `git-store/doc/design.adoc`
 
 ## Dependencies and Sequencing
 
 - Depends on: none
-- Overlaps with: `libraries-iteration-2` PLAN-65 (`InCoreWriter`, the documents of `git-core`) and PLAN-66 (`GitNotes`, the new `NotesChain`). Start when both have landed.
+- Overlaps with: `libraries-iteration-2` PLAN-65 (`InCoreWriter`, the documents of `git-core`) and PLAN-66 (`GitNotes`, the new `NotesChain`). Both have landed (#314, #315).
 - Adjacent to: the package `worktrees` and `git-testing` (PLAN-02)
 
 ## Verified Findings
 
-Checked at `436cda02` against code, tests and documents. Line numbers move with every merge: look for the symbol.
+Checked at `436cda02`, and again at `7dded25e` where a named file had changed, against code, tests and documents. Line numbers move with every merge: look for the symbol.
 The full report, with the evidence of each finding, is in the ledger worktree, at
 `.plan/orchestrator/quality-report/quality-report/`; reading it is optional.
 
@@ -217,10 +221,10 @@ The full report, with the evidence of each finding, is in the ledger worktree, a
 - test: compareAndDelete of an absent ref with the zero id is NOT_FOUND.
 
 #### STORE-E-13 | low | OPEN
-- now: `git-core/src/main/java/de/cuioss/git/document/core/GitNotes.java:310-330` puts each note into a map, so the last entry wins; neither `GitNotes` Javadoc nor the git-core design says so at HEAD. Branch 66 does not close it and pins it: `NotesChain` Javadoc and `NotesChainTest` (:227) state "two paths that name one object give the last of them, as in a full read".
-- fix: A second note entry for one object makes the notes tree malformed (`CorruptObjectException`) in `GitNotes`; delete the full-read fallback `NotesChain` needs for this case. Plan after 66.
-- files: git-core/src/main/java/de/cuioss/git/document/core/GitNotes.java, NotesChain.java (from 66); git-core tests GitNotesTest, NotesChainTest; store-test/AnchorVerificationTest.java; git-core/doc/design.adoc (GDR-CORE-10), doc/module-reference.adoc
-- test: flat and fan-out entry for one commit; today the report is clean with `proofs=1`.
+- now: `git-core/src/main/java/de/cuioss/git/document/core/GitNotes.java` `walkLevel`/`walkEntry` (:313-335) hands every note entry to a map, so the last entry of one object wins; the `GitNotes` Javadoc does not say so. `NotesChain` is on main and keeps the rule: its Javadoc (:40-42) states it, and `advance` reads a commit in full when an object has two paths (`isUnambiguous`, `readInFull`). `git-core/doc/design.adoc:1563-1565` and `git-store/doc/design.adoc:2570-2572` describe that full read; neither says such a tree is wrong. `NotesChainTest.twoPathsOfOneObject` (:228) pins "the last of them". `AnchorVerification.storedProofs` reads through `NotesChain`.
+- fix: A second note entry for one object makes the notes tree malformed (`CorruptObjectException`) in `GitNotes` and `NotesChain`. `NotesChain` then throws where `isUnambiguous` is false instead of reading in full; remove the fallback (`known`, and `readInFull` if unused). Change the two design texts and the `NotesChain` Javadoc with it.
+- files: git-core/src/main/java/de/cuioss/git/document/core/GitNotes.java, git-core/src/main/java/de/cuioss/git/document/core/NotesChain.java, git-core/src/test/java/de/cuioss/git/document/core/GitNotesTest.java, git-core/src/test/java/de/cuioss/git/document/core/NotesChainTest.java, git-store/src/test/java/de/cuioss/git/document/store/AnchorVerificationTest.java, git-core/doc/design.adoc (GDR-CORE-10), git-store/doc/design.adoc (Cost of the verification), doc/module-reference.adoc
+- test: flat and fan-out entry for one commit; today the report is clean with `proofs=1`. `twoPathsOfOneObject` then expects `CorruptObjectException`.
 
 ### Deliverable 3
 
@@ -368,8 +372,8 @@ The full report, with the evidence of each finding, is in the ledger worktree, a
 - test: document only
 
 #### CORE-B-6 | low | OPEN
-- now: git-core/README.adoc:14-16 and git-core/doc/usage.adoc:19-20 name only the merge. Plain values with checked exceptions: static members of RepositoryReader, `GitNotes.notes`, and now `InCoreMerger.mergedFiles` (public; `attempt` is no longer public).
-- fix: name these as the second deviation.
+- now: `git-core/README.adoc:14-16` and `git-core/doc/usage.adoc:19-20` name only the merge as the exception to `GitResult`. Plain values with checked exceptions: static members of `RepositoryReader`, `GitNotes.notes`, `InCoreMerger.mergedFiles`, and `NotesChain.advance` (public, returns a `SortedMap`, throws `IOException`).
+- fix: name these as the second deviation, `NotesChain` included.
 - files: git-core/README.adoc, git-core/doc/usage.adoc
 - test: document only
 

@@ -43,7 +43,6 @@ change expected, the files and the test.
 ## Standing Constraints
 
 - DIR-A-14 comes last: it merges what the other changes of `GitPersonDirectory` touched.
-- Before this spec the inbox finding MSG-5 was left with one rest: an inbox test that one unreadable recipient branch stops only its own inbox, and a sentence in the guide. PLAN-66 of `libraries-iteration-2` changed the index below it. Add both here when they are missing.
 - **A finding is checked again before its fix.** One that no longer applies is named in the landing with what was read, and nothing is built for it. A finding that turns out larger than its text is reported, not grown.
 - **Report file.** The quality report moves from `doc/quality-report/` into the ledger of this epic. Do not edit, move or link it, at either place: the landing message lists every finding of this spec as fixed, not applicable or left, and the orchestrator marks the report.
 - **At most 80 changed files**, rewrites of the quality gate included. Count before the pull request is opened and before each push to it; when the plan would pass 80, leave the document-only findings to a follow-up and name them under Residue.
@@ -72,6 +71,7 @@ change expected, the files and the test.
 ## Claim Labels
 
 - OBSERVED: every finding listed here applies at `436cda02`; the place is named under `now` in _Verified Findings_, by reading, without a build or a test run.
+  - verdict: corroborated | checked_at: 7dded25e | by: quality-report/cleanup | rescoped: n/a | evidence: entries whose named files changed since 436cda02 were read again by a read-only leaf; changed entries corrected in the spec
 - HYPOTHESIS: every caller of `SubjectHash.of` can pass a refusal on as a result — confirm/refute at `git-directory/src/main/java/de/cuioss/git/document/directory/SubjectHash.java` § `of` (verify-at-outline).
 
 ## Expected Surface
@@ -131,12 +131,12 @@ change expected, the files and the test.
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-01, PLAN-09
-- Overlaps with: `libraries-iteration-2` PLAN-66 (`GitPersonDirectory`, `Catalogs`), which must have landed; the subject check and one test of the inbox with PLAN-09, which lands first
+- Overlaps with: `libraries-iteration-2` PLAN-66 (`GitPersonDirectory`, `Catalogs`), which has landed (#315)
 - Adjacent to: the drafts of an erased person (DIR-A-10, SEC-C-8), which PLAN-10 takes
 
 ## Verified Findings
 
-Checked at `436cda02` against code, tests and documents. Line numbers move with every merge: look for the symbol.
+Checked at `436cda02`, and again at `7dded25e` where a named file had changed, against code, tests and documents. Line numbers move with every merge: look for the symbol.
 The full report, with the evidence of each finding, is in the ledger worktree, at
 `.plan/orchestrator/quality-report/quality-report/`; reading it is optional.
 
@@ -149,10 +149,10 @@ The full report, with the evidence of each finding, is in the ledger worktree, a
 - test: FirstLoginTest: a name with a direction override, a line break or invisible characters only is refused
 
 #### MSG-18 | info | OPEN
-- now: `MessageBody.refusal` refuses ISO controls, U+2028 and U+2029 only, as `git-messaging/doc/design.adoc:86-91` states; U+202E passes and a no-break space alone is not blank. `git-store` `IdentityTrailers.java:47,344` refuses U+202A-U+202E in a trailer value (65 does not change that set). GDR-MSG-1 records no decision.
-- fix: Decide once; recommended: refuse the bidirectional formatting characters in a subject too, with one predicate in `git-core` shared with the trailers, and record it in GDR-MSG-1.
-- files: git-core (the shared predicate), git-store/src/main/java/de/cuioss/git/document/store/IdentityTrailers.java, git-messaging/src/main/java/de/cuioss/git/document/messaging/MessageBody.java, doc/requirements/git-messaging.adoc, git-messaging/doc/design.adoc, doc/module-reference.adoc, git-messaging/src/test/java/de/cuioss/git/document/messaging/MessageModelTest.java
-- test: `MessageModelTest`: a subject with U+202E is refused.
+- now: `MessageBody.refusal` (now public) refuses ISO controls, U+2028 and U+2029 only, as the table in `git-messaging/doc/design.adoc` § GDR-MSG-1 states; U+202E passes and a no-break space alone is not blank. Besides `Messaging.send`, the inbox now asks it: `MessageFile.isSendable` (git-messaging-inbox `MessageFile.java:126-128`) treats a stored message that breaks a body rule as foreign, and `Inbox.deliver` refuses such a body as `FAILED` (`git-messaging-inbox/doc/design.adoc`, "A body or a link no send makes"). `IdentityTrailers` refuses U+202A-U+202E in a trailer value. GDR-MSG-1 records no decision.
+- fix: Decide once; recommended: refuse the bidirectional formatting characters in a subject too, with one predicate in `git-core` shared with the trailers, and record it in GDR-MSG-1. Put the rule into `MessageBody.refusal`; the inbox then refuses such a delivery and leaves such a stored message out of its searches, with no code change there.
+- files: git-core (the shared predicate), git-store/src/main/java/de/cuioss/git/document/store/IdentityTrailers.java, git-messaging/src/main/java/de/cuioss/git/document/messaging/MessageBody.java, doc/requirements/git-messaging.adoc, git-messaging/doc/design.adoc, doc/module-reference.adoc, git-messaging/src/test/java/de/cuioss/git/document/messaging/MessageModelTest.java, git-messaging-inbox/src/test/java/de/cuioss/git/document/messaging/inbox/MessageFileTest.java
+- test: `MessageModelTest`: a subject with U+202E is refused. `MessageFileTest#refusesWhatNoSendWrites`: one case for a stored subject with U+202E.
 
 ### Deliverable 2
 
@@ -314,9 +314,9 @@ The full report, with the evidence of each finding, is in the ledger worktree, a
 - test: document only
 
 #### DIR-B-7/6 (image "not opened") | low | OPEN
-- now: `design.adoc:1855-1856` and `usage.adoc` (:965, :967) say an oversize image is "not opened"; `GitPersonDirectory.java:1469-1478` opens it, compares the size and closes it.
-- fix: Write "not served".
-- files: git-directory/doc/design.adoc, git-directory/doc/usage.adoc
+- now: `git-directory/doc/design.adoc:1864-1865`, `usage.adoc:967` and the Javadoc of the detail constant `IMAGE_FILE_TOO_LARGE` (`GitPersonDirectory.java:333`) say an oversize image is "not opened"; `image(PersonIndex, String)` (`GitPersonDirectory.java:1541-1550`) opens it, compares the size and closes it.
+- fix: Write "not served" in all three places.
+- files: git-directory/doc/design.adoc, git-directory/doc/usage.adoc, git-directory/src/main/java/de/cuioss/git/document/directory/GitPersonDirectory.java
 - test: document only
 
 #### DIR-B-7/7 (EasyMock) | low | OPEN

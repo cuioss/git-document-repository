@@ -29,7 +29,7 @@ change expected, the files and the test.
    - Skills: pm-dev-java:junit-core, pm-dev-java-cui:cui-testing
    - Persona: module-tester
 4. **Documents, Javadoc and the diagram of a transition.** The corrections below; the text states what the code does.
-   Findings: FORMS-B-14/small/1, FORMS-B-15/small/3, FORMS-B-15/small/4, FORMS-B-15/small/5, FORMS-B-15/small/6, FORMS-B-15/small/7, FORMS-B-16/small/8, FORMS-B-16/small/9, FORMS-B-16/small/10, FORMS-B-19/small/11, FORMS-B-19/small/12, FORMS-A-6, FORMS-A-10, FORMS-A-11, FORMS-A-12/small/2, FORMS-A-12/small/3, FORMS-A-13/small/4, FORMS-A-16/5, DOCS-14, DOCS-26, NEW-DOCS-1, DOCS-29, SEC-B-14, SEC-C-2, SEC-C-7, NEW-STORE-A-1.
+   Findings: FORMS-B-14/small/1, FORMS-B-15/small/3, FORMS-B-15/small/4, FORMS-B-15/small/5, FORMS-B-15/small/6, FORMS-B-15/small/7, FORMS-B-16/small/8, FORMS-B-16/small/9, FORMS-B-16/small/10, FORMS-B-19/small/11, FORMS-B-19/small/12, FORMS-A-6, FORMS-A-10, FORMS-A-11, FORMS-A-12/small/2, FORMS-A-13/small/4, FORMS-A-16/5, DOCS-14, DOCS-26, NEW-DOCS-1, DOCS-29, SEC-B-14, SEC-C-2, SEC-C-7, NEW-STORE-A-1.
    - Skills: pm-documents:ref-documentation, pm-documents:ref-asciidoc
    - Persona: documenter
 
@@ -39,8 +39,10 @@ None known. A question that comes up in the run goes to the owner through the qu
 
 ## Standing Constraints
 
-- FORMS-A-5 is not in this plan: PLAN-64 of `libraries-iteration-2` removes `distinct-from`. Confirm it at the start and name it in the landing when it is still there.
+- FORMS-A-5 is closed: #317 removed `distinct-from`.
 - FORMS-A-13 and DOCS-14 are one diagram: change it once.
+- SEC-D-7/3: `ReviewRecords.decode`, new with #317, is one more reader of YAML; the generator run covers it.
+- PLAN-07 lands first and makes the change in `OutputCheck` that FORMS-B-12 names, and the two sentences of DOCS-26 and NEW-DOCS-1. What is done is named as done.
 - **A finding is checked again before its fix.** One that no longer applies is named in the landing with what was read, and nothing is built for it. A finding that turns out larger than its text is reported, not grown.
 - **Report file.** The quality report moves from `doc/quality-report/` into the ledger of this epic. Do not edit, move or link it, at either place: the landing message lists every finding of this spec as fixed, not applicable or left, and the orchestrator marks the report.
 - **At most 80 changed files**, rewrites of the quality gate included. Count before the pull request is opened and before each push to it; when the plan would pass 80, leave the document-only findings to a follow-up and name them under Residue.
@@ -68,8 +70,10 @@ None known. A question that comes up in the run goes to the owner through the qu
 ## Claim Labels
 
 - OBSERVED: every finding listed here applies at `436cda02`; the place is named under `now` in _Verified Findings_, by reading, without a build or a test run.
+  - verdict: corroborated | checked_at: 7dded25e | by: quality-report/cleanup | rescoped: n/a | evidence: entries whose named files changed since 436cda02 were read again by a read-only leaf; changed entries corrected in the spec
 - HYPOTHESIS: the accepted schemas of FORMS-B-7 to FORMS-B-11 and B-17 behave as read — they were not reproduced again; confirm/refute by the failing test first at `git-forms/src/main/java/de/cuioss/git/document/forms/SchemaChecks.java` § `problem` (verify-at-outline).
-- HYPOTHESIS: the review rule of PLAN-64 compares pseudonyms, as the old one did — confirm/refute at `git-forms/src/main/java/de/cuioss/git/document/forms/TransitionGuards.java` (verify-at-outline).
+- OBSERVED: the review rule of #317 compares pseudonyms — read at `7dded25e`, `git-forms/src/main/java/de/cuioss/git/document/forms/ReviewUnit.java` and `TransitionGuards.java`.
+  - verdict: corroborated | checked_at: 7dded25e | by: quality-report/cleanup | rescoped: n/a | evidence: ReviewUnit.java:176-199, TransitionGuards.java:471-476
 
 ## Expected Surface
 
@@ -116,16 +120,17 @@ None known. A question that comes up in the run goes to the owner through the qu
 - OBSERVED: `git-forms/src/test/java/de/cuioss/git/document/forms/ValidationSecretsTest.java`
 - OBSERVED: `git-forms/src/test/java/de/cuioss/git/document/forms/YamlDocumentCodecTest.java`
 - OBSERVED: `git-forms/src/test/java/de/cuioss/git/document/forms/YamlReaderTest.java`
+- OBSERVED: `git-forms/src/test/java/de/cuioss/git/document/forms/ReviewUnitTest.java`
 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-01, PLAN-07
-- Overlaps with: `libraries-iteration-2` PLAN-64, which changes the transitions and their documents and must have landed; the documents of `git-forms` with PLAN-07, which lands first
+- Overlaps with: `libraries-iteration-2` PLAN-64, which changes the transitions and their documents and has landed (#317); the documents of `git-forms` with PLAN-07, which lands first
 - Adjacent to: `distinct-from` (FORMS-A-5), which PLAN-64 removes
 
 ## Verified Findings
 
-Checked at `436cda02` against code, tests and documents. Line numbers move with every merge: look for the symbol.
+Checked at `436cda02`, and again at `7dded25e` where a named file had changed, against code, tests and documents. Line numbers move with every merge: look for the symbol.
 The full report, with the evidence of each finding, is in the ledger worktree, at
 `.plan/orchestrator/quality-report/quality-report/`; reading it is optional.
 
@@ -189,10 +194,10 @@ The full report, with the evidence of each finding, is in the ledger worktree, a
 - test: a stage name with U+2066 expected `MALFORMED`; today accepted.
 
 #### FORMS-A-16/3 (file mode passes a completed stage) | info | OPEN
-- now: `StageChecks.java:276-287` (`fragmentsChanged`) compares bytes only; `ContentChange` counts a mode as content.
-- fix: Compare the mode of the fragment on tip and attempt as well; a changed mode is the same violation as changed bytes.
-- files: git-forms/src/main/java/de/cuioss/git/document/forms/StageChecks.java; git-forms/src/test/java/de/cuioss/git/document/forms/StageOperationsTest.java; git-forms/doc/design.adoc
-- test: a save that only makes a fragment of a completed stage executable expected `INVALID`; today it passes.
+- now: `StageChecks.check` (`StageChecks.java:216-219`) refuses a completed stage only when its part differs as data or `fragmentsChanged` (`:286`) finds other bytes. Neither a fragment's mode nor the part file's mode is compared. A save can make a part file executable (`StageOperationsTest.autosavedModeBeforeStagingWriteIsKept` does it through `edit`). Since #317 the part file's mode is content (`ContentRevision.java:38-40`, `:95`; `StageChecks.keptMode`).
+- fix: Compare the mode on tip and attempt (`attempt.tipModes(directory)` against `attempt.mode(path)`) for each fragment and for the part file of a completed stage. A changed mode is the same violation as changed content.
+- files: git-forms/src/main/java/de/cuioss/git/document/forms/StageChecks.java, git-forms/src/test/java/de/cuioss/git/document/forms/StageOperationsTest.java, git-forms/doc/design.adoc (about line 2554, "the part compared deeply, a fragment byte for byte")
+- test: a save that only makes a fragment executable, and one that only makes the part file executable, of a completed stage are `INVALID`; today both pass.
 
 ### Deliverable 3
 
@@ -308,12 +313,6 @@ doc/duties.adoc:362, :371 and :562 link into doc/quality-report/; moving the dir
 - files: git-forms/src/main/java/de/cuioss/git/document/forms/FormsOutcome.java; git-forms/doc/usage.adoc
 - test: document only
 
-#### FORMS-A-12 (forms-workflow/small/3, CHANGED_SINCE_REVIEW) | low | OPEN
-- now: `FormsOutcome.java:88-90` "when the tip of the branch is no longer that commit"; for a numbered kind the tip may move. PLAN-64 changes the meaning to a revision but its diff has not touched this Javadoc yet.
-- fix: After PLAN-64, describe it by content: the document or entry no longer holds what was reviewed, or the call would save content. Fold into PLAN-64's document deliverable if possible.
-- files: git-forms/src/main/java/de/cuioss/git/document/forms/FormsOutcome.java
-- test: document only
-
 #### FORMS-A-13 (forms-workflow/small/4, diagram) | low | OPEN
 - now: `doc/resources/diagrams/transition-run.svg` shows no access check and no rule for every writer; it also still says "draft: edits + file with state = to", although the state lies in the status. The same diagram is a row of the documentation part (`doc/quality-report/documentation.adoc:681`): plan it once.
 - fix: After PLAN-64, add the access check before the verification, add frozen state, reviewed revision and review rules to the per-attempt box, correct the draft label and the alt text.
@@ -334,8 +333,8 @@ doc/duties.adoc:362, :371 and :562 link into doc/quality-report/; moving the dir
 - `WorkflowApplicationFileTest`: the resource is still a copy that nothing compares with the application's file (another repository).
 
 #### DOCS-14 | low | OPEN
-- now: doc/resources/diagrams/transition-run.svg and its alt text at git-forms/README.adoc:12 lack the frozen state, the access check, the reviewed commit and distinct performers.
-- fix: Add the four steps. Do it after PLAN-64, which changes the transition run.
+- now: `doc/resources/diagrams/transition-run.svg` (untouched by #317) and its alt text at `git-forms/README.adoc:12` lack the frozen state, the access check, the reviewed revision and the review rules. The rule on distinct performers no longer exists (`distinct-from` is gone from `src/main`).
+- fix: Add the four: frozen state, access check, reviewed revision (or commit), review by other persons. One change with FORMS-A-13.
 - files: doc/resources/diagrams/transition-run.svg, git-forms/README.adoc
 - test: document only
 

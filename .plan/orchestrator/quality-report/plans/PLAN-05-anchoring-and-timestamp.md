@@ -41,6 +41,7 @@ None known. A question that comes up in the run goes to the owner through the qu
 
 - TS-17 applies the rule for unknown keys that `libraries-iteration-2` PLAN-65 gave the shared configuration: take its form and wording.
 - A committed token comes with its certificate and without a private key.
+- TS-17: `MessagingConfiguration` names an unknown key only when it matches `[A-Za-z0-9_.-]{1,64}`. Take the same form.
 - **A finding is checked again before its fix.** One that no longer applies is named in the landing with what was read, and nothing is built for it. A finding that turns out larger than its text is reported, not grown.
 - **Report file.** The quality report moves from `doc/quality-report/` into the ledger of this epic. Do not edit, move or link it, at either place: the landing message lists every finding of this spec as fixed, not applicable or left, and the orchestrator marks the report.
 - **At most 80 changed files**, rewrites of the quality gate included. Count before the pull request is opened and before each push to it; when the plan would pass 80, leave the document-only findings to a follow-up and name them under Residue.
@@ -69,8 +70,10 @@ None known. A question that comes up in the run goes to the owner through the qu
 ## Claim Labels
 
 - OBSERVED: every finding listed here applies at `436cda02`; the place is named under `now` in _Verified Findings_, by reading, without a build or a test run.
+  - verdict: corroborated | checked_at: 7dded25e | by: quality-report/cleanup | rescoped: n/a | evidence: entries whose named files changed since 436cda02 were read again by a read-only leaf; changed entries corrected in the spec
 - HYPOTHESIS: an OpenSSL token can be committed and verified at any later date, because the verification judges the certificates at the time of the token — confirm/refute at `git-timestamp/src/main/java/de/cuioss/git/document/timestamp/TimeStampTokens.java` § the path validation (verify-at-outline).
-- HYPOTHESIS: the sentences on the growing cost of the notes were updated by PLAN-66 — confirm/refute at `git-store/doc/design.adoc` § _Cost of the notes_; correct them here if not (verify-at-outline).
+- OBSERVED: the sentences on the cost of the notes were updated by #315; nothing is left to correct — read at `7dded25e`, `git-store/doc/design.adoc` § _Cost of the notes_.
+  - verdict: corroborated | checked_at: 7dded25e | by: quality-report/cleanup | rescoped: n/a | evidence: git-store/doc/design.adoc:2563-2573
 
 ## Expected Surface
 
@@ -116,12 +119,12 @@ None known. A question that comes up in the run goes to the owner through the qu
 ## Dependencies and Sequencing
 
 - Depends on: none
-- Overlaps with: `libraries-iteration-2` PLAN-65 (`StoreConfiguration`, documents of `git-store`) and PLAN-66 (`AnchorVerification`, tests). Start when both have landed.
+- Overlaps with: `libraries-iteration-2` PLAN-65 (`StoreConfiguration`, documents of `git-store`) and PLAN-66 (`AnchorVerification`, tests). Both have landed (#314, #315).
 - Adjacent to: a second note for one object (STORE-E-13), which PLAN-01 takes in `git-core`
 
 ## Verified Findings
 
-Checked at `436cda02` against code, tests and documents. Line numbers move with every merge: look for the symbol.
+Checked at `436cda02`, and again at `7dded25e` where a named file had changed, against code, tests and documents. Line numbers move with every merge: look for the symbol.
 The full report, with the evidence of each finding, is in the ledger worktree, at
 `.plan/orchestrator/quality-report/quality-report/`; reading it is optional.
 

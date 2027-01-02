@@ -67,6 +67,7 @@ None known. A question that comes up in the run goes to the owner through the qu
 ## Claim Labels
 
 - OBSERVED: every finding listed here applies at `436cda02`; the place is named under `now` in _Verified Findings_, by reading, without a build or a test run.
+  - verdict: corroborated | checked_at: 7dded25e | by: quality-report/cleanup | rescoped: n/a | evidence: entries whose named files changed since 436cda02 were read again by a read-only leaf; changed entries corrected in the spec
 - HYPOTHESIS: JUnit detects the extension through `META-INF/services` and `junit.jupiter.extensions.autodetection.enabled` in modules with a `module-info.java` too — confirm/refute against the JUnit user guide of the version in use and by a run at `git-testing/src/main/java/module-info.java` § `provides`; if not, annotate the classes that open a repository without the extension and stay within 80 files (verify-at-outline).
 
 ## Expected Surface
@@ -118,7 +119,7 @@ None known. A question that comes up in the run goes to the owner through the qu
 
 ## Verified Findings
 
-Checked at `436cda02` against code, tests and documents. Line numbers move with every merge: look for the symbol.
+Checked at `436cda02`, and again at `7dded25e` where a named file had changed, against code, tests and documents. Line numbers move with every merge: look for the symbol.
 The full report, with the evidence of each finding, is in the ledger worktree, at
 `.plan/orchestrator/quality-report/quality-report/`; reading it is optional.
 

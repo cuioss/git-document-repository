@@ -76,6 +76,7 @@ change expected, the files and the test.
 ## Claim Labels
 
 - OBSERVED: every finding listed here applies at `436cda02`; the place is named under `now` in _Verified Findings_, by reading, without a build or a test run.
+  - verdict: corroborated | checked_at: 7dded25e | by: quality-report/cleanup | rescoped: n/a | evidence: entries whose named files changed since 436cda02 were read again by a read-only leaf; changed entries corrected in the spec
 - HYPOTHESIS: `distributionSha256Sum` is honoured by the wrapper type `only-script` in use — confirm/refute at `mvnw` § the checksum branch (verify-at-outline).
 - HYPOTHESIS: the checksum is the one the project publishes for the version in `.mvn/wrapper/maven-wrapper.properties` § `distributionUrl`; take it from the published checksum and compare it with the file downloaded (verify-at-outline).
 
@@ -137,7 +138,7 @@ change expected, the files and the test.
 
 ## Verified Findings
 
-Checked at `436cda02` against code, tests and documents. Line numbers move with every merge: look for the symbol.
+Checked at `436cda02`, and again at `7dded25e` where a named file had changed, against code, tests and documents. Line numbers move with every merge: look for the symbol.
 The full report, with the evidence of each finding, is in the ledger worktree, at
 `.plan/orchestrator/quality-report/quality-report/`; reading it is optional.
 
@@ -180,9 +181,9 @@ The full report, with the evidence of each finding, is in the ledger worktree, a
 - test: document only
 
 #### DOCS-18 | low | OPEN
-- now: doc/concepts/storage-engine.adoc:124, doc/concepts/git-as-document-persistence.adoc:167 and doc/adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc:83 say one application instance per repository; git-messaging-inbox/doc/usage.adoc:137, the git-forms, messaging and git-store documents and doc/duties.adoc:118 speak of several instances.
-- fix: State once in storage-engine.adoc what several instances share (the remote, lease-protected saves) and what not (drafts per clone), and link it from the others.
-- files: doc/concepts/storage-engine.adoc, doc/concepts/git-as-document-persistence.adoc, doc/adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc
+- now: `doc/concepts/storage-engine.adoc:124`, `doc/concepts/git-as-document-persistence.adoc:167`, `doc/adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc:83` and the duty in `doc/duties.adoc:308-311` ("run one instance per repository") say one application instance per repository. `git-messaging-inbox/doc/usage.adoc:145`, the git-forms, messaging and git-store documents and `doc/duties.adoc:120` speak of several instances.
+- fix: State once in `storage-engine.adoc` what several instances share (the remote, lease-protected saves) and what not (drafts per clone), and link it from the others. Reword the duty of `doc/duties.adoc` to that statement.
+- files: doc/concepts/storage-engine.adoc, doc/concepts/git-as-document-persistence.adoc, doc/adr/0003-Drafts_are_per-user_references_that_are_never_pushed.adoc, doc/duties.adoc
 - test: document only
 
 #### DOCS-21 | low | PARTLY

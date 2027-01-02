@@ -5,6 +5,10 @@ names the plan that holds its evidence; the other rows carry what was read. IN-F
 
 OPEN: 287, FIXED: 115, PARTLY: 46, IN-FLIGHT: 15, NOTHING-TO-DO: 4, ACCEPTED: 2. Total 469.
 
+Checked again at `7dded25e` (2027-01-02), after #314 to #317: the 172 entries of the staged plans that name a changed file. 157 hold as
+written, 14 have a changed text or file list, 1 is closed. PLAN-09 (#316) has landed; its rows keep the verdict of `436cda02`, and the
+report says what it fixed. Of the IN-FLIGHT rows all are closed but for what the report names as left.
+
 | Finding | Severity | Verdict | Plan | Read |
 |---|---|---|---|---|
 | CORE-A-5 | medium | FIXED |  | `guard` refuses a transport URL with user or password (git-core/src/main/java/de/cuioss/git/document/core/JGitRepositoryOperations.java:2147-2158); fetch, push, clone, fetchCommit and advertised all g |
@@ -290,7 +294,7 @@ OPEN: 287, FIXED: 115, PARTLY: 46, IN-FLIGHT: 15, NOTHING-TO-DO: 4, ACCEPTED: 2.
 | FORMS-A-11 | low | OPEN | PLAN-06 |  |
 | FORMS-A-12 (forms-workflow/small/1, refused workflows) | low | FIXED |  | `Workflow.java` is gone (ADR-0019, #302); the rules are listed in `DocumentUnits.java:84-96`, with intermediate-save under `document.distinct-from` and the save between finalized states under `documen |
 | FORMS-A-12 (forms-workflow/small/2, INVALID) | low | PARTLY | PLAN-06 |  |
-| FORMS-A-12 (forms-workflow/small/3, CHANGED_SINCE_REVIEW) | low | OPEN | PLAN-06 |  |
+| FORMS-A-12 (forms-workflow/small/3, CHANGED_SINCE_REVIEW) | low | FIXED | | #317: the Javadoc of `FormsOutcome.CHANGED_SINCE_REVIEW` describes the revision and the content |
 | FORMS-A-13 (forms-workflow/small/4, diagram) | low | OPEN | PLAN-06 |  |
 | FORMS-A-16/1 (`editors` as transition id) | info | NOTHING-TO-DO |  | the report asks no change; PLAN-64 removes the word. |
 | FORMS-A-16/2 (bidirectional isolates) | info | PARTLY | PLAN-06 |  |

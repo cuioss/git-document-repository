@@ -67,8 +67,10 @@ None known. A question that comes up in the run goes to the owner through the qu
 ## Claim Labels
 
 - OBSERVED: every finding listed here applies at `436cda02`; the place is named under `now` in _Verified Findings_, by reading, without a build or a test run.
+  - verdict: corroborated | checked_at: 7dded25e | by: quality-report/cleanup | rescoped: n/a | evidence: entries whose named files changed since 436cda02 were read again by a read-only leaf; changed entries corrected in the spec
 - HYPOTHESIS: JGit 8.0.0 gives the time 0 for a committer line without a time — confirm/refute by a test at `git-store/src/main/java/de/cuioss/git/document/store/SignatureVerification.java` § the read of the committer time (verify-at-outline).
-- HYPOTHESIS: `StoreWriter.fetch` is the one place that sees a rewound branch and a shallow boundary — confirm/refute at `git-store/src/main/java/de/cuioss/git/document/store/StoreWriter.java` § `fetch` (verify-at-outline).
+- OBSERVED: `BranchHold` is the one place that sees a fetched branch move, since saves, finalizes, due checks and the open fetch through it; `StoreWriter.fetch` only delegates — read at `7dded25e`, `git-store/src/main/java/de/cuioss/git/document/store/BranchHold.java` § `settle`.
+  - verdict: corroborated | checked_at: 7dded25e | by: quality-report/cleanup | rescoped: n/a | evidence: BranchHold.fetchFor called in SaveAttempt:173, DocumentFinalization:412, AnchorEngine:424, CloneSchedules:179
 
 ## Expected Surface
 
@@ -112,16 +114,18 @@ None known. A question that comes up in the run goes to the owner through the qu
 - OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/StoreWriterSignatureTest.java`
 - OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/TagCriteriaTest.java`
 - OBSERVED: `git-store/src/test/java/de/cuioss/git/document/store/VerifySignaturesTest.java`
+- OBSERVED: `git-store/src/main/java/de/cuioss/git/document/store/BranchHold.java`
+- OBSERVED: `git-store/src/main/java/de/cuioss/git/document/store/CloneOpening.java`
 
 ## Dependencies and Sequencing
 
 - Depends on: PLAN-03
-- Overlaps with: `libraries-iteration-2` PLAN-65 and PLAN-66, which must have landed; the documents of `git-store` with PLAN-03, which lands first
+- Overlaps with: `libraries-iteration-2` PLAN-65 and PLAN-66, which have landed (#314, #315); the documents of `git-store` with PLAN-03, which lands first
 - Adjacent to: anchoring (PLAN-05)
 
 ## Verified Findings
 
-Checked at `436cda02` against code, tests and documents. Line numbers move with every merge: look for the symbol.
+Checked at `436cda02`, and again at `7dded25e` where a named file had changed, against code, tests and documents. Line numbers move with every merge: look for the symbol.
 The full report, with the evidence of each finding, is in the ledger worktree, at
 `.plan/orchestrator/quality-report/quality-report/`; reading it is optional.
 
@@ -164,16 +168,16 @@ The full report, with the evidence of each finding, is in the ledger worktree, a
 - test: run the scheduled fetch after `writer.close()`: no transport call, `REFUSED`.
 
 #### SEC-B-12 | low | PARTLY
-- now: The key per repository and environment is stated (doc/duties.adoc:229-237). Left: a fetch that rewinds a branch logs nothing; only anchoring references are warned about (GitStoreLogMessages GIT_STORE-120, FetchedAnchoring).
-- fix: Log a WARN with alias and reference kind when a fetch moves a branch to a commit that does not contain the former tip.
-- files: git-store/src/main/java/de/cuioss/git/document/store/StoreWriter.java (fetch path), GitStoreLogMessages.java, git-store/doc/LogMessages.adoc, git-store/doc/usage.adoc
-- test: fetch after a rewound remote branch logs the record
+- now: The key per repository and environment is stated (`doc/duties.adoc`, about lines 229-240). Left: a fetch that rewinds a branch logs nothing; only anchoring references are warned about (`GIT_STORE-120`, `FetchedAnchoring`). `StoreWriter.fetch` (`StoreWriter.java:1002-1004`) only delegates: `CloneSchedules.mirror` calls `BranchHold`, which moves each branch in `settle`/`move`. Saves, finalizes, due checks and `open` fetch through the same hold.
+- fix: Log a WARN with alias and reference kind where the hold of a fetch moves a branch to a commit that does not contain the former tip (`BranchHold.settle`), so every fetching operation is covered.
+- files: git-store/src/main/java/de/cuioss/git/document/store/BranchHold.java, git-store/src/main/java/de/cuioss/git/document/store/GitStoreLogMessages.java, git-store/doc/LogMessages.adoc, git-store/doc/usage.adoc
+- test: fetch after a rewound remote branch logs the record (unchanged)
 
 #### SEC-B-15 | info | OPEN
-- now: Only the CI verifications check for a shallow boundary (AnchorVerification.java:333, SignatureVerification.java:325, VerifyFourEyes.java:364); no fetch or open of the store does. No document accepts this.
-- fix: After a fetch, answer a non-success (INCOMPLETE, history is shallow) when the clone has a shallow boundary.
-- files: git-store/src/main/java/de/cuioss/git/document/store/StoreWriter.java (fetch and open), git-store/doc/usage.adoc, git-store/doc/design.adoc
-- test: set a shallow boundary on the clone, fetch is not OK
+- now: Only the CI verifications check for a shallow boundary (`AnchorVerification.java:333`, `SignatureVerification.java:325`, `VerifyFourEyes.java:375`); no fetch or open of the store does, and no document accepts this. `StoreWriter.java` only delegates: the fetch runs in `CloneSchedules.mirror` and `BranchHold`, the open in `CloneOpening`.
+- fix: After a fetch or open, answer a non-success (`INCOMPLETE`, history is shallow) when the clone has a shallow boundary (unchanged).
+- files: git-store/src/main/java/de/cuioss/git/document/store/BranchHold.java, git-store/src/main/java/de/cuioss/git/document/store/CloneSchedules.java, git-store/src/main/java/de/cuioss/git/document/store/CloneOpening.java, git-store/src/main/java/de/cuioss/git/document/store/StoreWriter.java (Javadoc of the outcomes), git-store/doc/usage.adoc, git-store/doc/design.adoc
+- test: set a shallow boundary on the clone, fetch is not OK (unchanged)
 
 ## security-identity.adoc
 

@@ -69,8 +69,10 @@ change expected, the files and the test.
 ## Claim Labels
 
 - OBSERVED: every finding listed here applies at `436cda02`; the place is named under `now` in _Verified Findings_, by reading, without a build or a test run.
+  - verdict: corroborated | checked_at: 7dded25e | by: quality-report/cleanup | rescoped: n/a | evidence: entries whose named files changed since 436cda02 were read again by a read-only leaf; changed entries corrected in the spec
 - HYPOTHESIS: the classes that assert on a literal of the shared helpers fit beside the other files within 80 — confirm/refute by counting the users of `git-forms/src/test/java/de/cuioss/git/document/forms/IntegrityFixtures.java` § the content helpers (verify-at-outline).
-- HYPOTHESIS: PLAN-66 closed FORMS-C-16 with its design text and a test for a linked `document.yaml` — confirm/refute at `git-forms/src/main/java/de/cuioss/git/document/forms/DocumentIndex.java`; add what is missing (verify-at-outline).
+- OBSERVED: #315 closed FORMS-C-16 in code and design; the test with a linked `document.yaml` is missing and is added here — read at `7dded25e`, `git-forms/src/test/java/de/cuioss/git/document/forms/DocumentSearchTest.java` § `statusThatIsNotHandedOver`.
+  - verdict: corroborated | checked_at: 7dded25e | by: quality-report/cleanup | rescoped: n/a | evidence: git-forms/doc/design.adoc:3229-3234; DocumentSearchTest links only the status
 
 ## Expected Surface
 
@@ -108,12 +110,12 @@ change expected, the files and the test.
 ## Dependencies and Sequencing
 
 - Depends on: none
-- Overlaps with: `libraries-iteration-2` PLAN-64 (`DocumentTransitionsTest`, `IntegrityFixtures`) and PLAN-66 (`DocumentIndex`, `DocumentSearchTest`). Start when both have landed.
+- Overlaps with: `libraries-iteration-2` PLAN-64 (`DocumentTransitionsTest`, `IntegrityFixtures`) and PLAN-66 (`DocumentIndex`, `DocumentSearchTest`). Both have landed (#317, #315).
 - Adjacent to: schema and workflow (PLAN-06)
 
 ## Verified Findings
 
-Checked at `436cda02` against code, tests and documents. Line numbers move with every merge: look for the symbol.
+Checked at `436cda02`, and again at `7dded25e` where a named file had changed, against code, tests and documents. Line numbers move with every merge: look for the symbol.
 The full report, with the evidence of each finding, is in the ledger worktree, at
 `.plan/orchestrator/quality-report/quality-report/`; reading it is optional.
 
@@ -179,47 +181,13 @@ The full report, with the evidence of each finding, is in the ledger worktree, a
 ### Deliverable 3
 
 #### TEST-1 | low | OPEN
-- now: no user-text generator exists in `git-forms` test code; `IntegrityFixtures.java:149-157` writes `"A summary.\n"` and a literal title; `DocumentTransitionsTest` passes `"First"`/`"owner"`. `GitGenerators.distinctTexts()` gives ASCII only. `doc/README.adoc:284-285` names only the doubles. Only `git-forms` is affected; the other modules are justified in the report.
-- fix: Add one generator of user text (umlauts, surrogate pairs, characters with a meaning in YAML and AsciiDoc, long lines) to the git-forms test code, use it in the two content helpers, then in the classes that assert on the literals. Take this after 64 and 65, which edit `DocumentTransitionsTest`, `IntegrityFixtures` and `LoadedFileEditTest`.
-- files (git-forms only; all under git-forms/src/test/java/de/cuioss/git/document/forms/):
-  - new and helpers:
-    - git-forms/src/test/java/de/cuioss/git/document/forms/UserTexts.java (new)
-    - git-forms/src/test/java/de/cuioss/git/document/forms/DocumentTransitionsTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/IntegrityFixtures.java
-  - classes with literal user content (change those that assert on it):
-    - git-forms/src/test/java/de/cuioss/git/document/forms/AccessCheckTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/ActSaveTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/AttachmentChecksTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/AttachmentTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/AttachmentsAccessTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/AttachmentsTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/DeadlinesTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/DistinctFromAfterVersionTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/DocumentDirectoryTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/DocumentSearchTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/DocumentStatusTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/DocumentTransitionsFinalizeRetryTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/FinalizeResumeByTransitionTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/ForeignVersionTagTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/FourEyesTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/FrozenStateTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/IdentityVerificationTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/LoadedFileEditTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/OperationTrailerTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/OwnFilesTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/PossibleTransitionsTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/ReservedDirectoryTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/ReservedKeyTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/ReviewedRevisionTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/RunningNumbersTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/StageOperationsTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/StateMergeTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/StatusOnSaveTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/TransitionBranchFaultTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/VerifyFourEyesCompletenessTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/VerifyFourEyesTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/VerifyOutputTest.java
-    - git-forms/src/test/java/de/cuioss/git/document/forms/VersionRulesTest.java
+- now: No user-text generator exists. `IntegrityFixtures.complete` (about :197-202) writes `"A summary.\n"` and takes a literal title (`"First"`, `submitted`, about :233). `DocumentTransitionsTest` writes `data(title, "owner")` (about :556) with `"First"`. `DistinctFromAfterVersionTest` and `FourEyesTest` are deleted. New classes with literal content: `ReviewTest`, `NamedRevisionTest`, `SavedPersonsTest`, `ReopeningTest`.
+- fix: Add one generator of user text to the `git-forms` test code, use it in the two content helpers, then in the classes that assert on the literals.
+- files (all under git-forms/src/test/java/de/cuioss/git/document/forms/):
+  - git-forms/src/test/java/de/cuioss/git/document/forms/UserTexts.java (new)
+  - git-forms/src/test/java/de/cuioss/git/document/forms/DocumentTransitionsTest.java
+  - git-forms/src/test/java/de/cuioss/git/document/forms/IntegrityFixtures.java
+  - in the same directory: AccessCheckTest, ActSaveTest, AttachmentChecksTest, AttachmentTest, AttachmentsAccessTest, AttachmentsTest, DeadlinesTest, DocumentDirectoryTest, DocumentSearchTest, DocumentStatusTest, DocumentTransitionsFinalizeRetryTest, FinalizeResumeByTransitionTest, ForeignVersionTagTest, FrozenStateTest, IdentityVerificationTest, LoadedFileEditTest, NamedRevisionTest, OperationTrailerTest, OwnFilesTest, PossibleTransitionsTest, ReopeningTest, ReservedDirectoryTest, ReservedKeyTest, ReviewTest, ReviewedRevisionTest, RunningNumbersTest, SavedPersonsTest, StageOperationsTest, StateMergeTest, StatusOnSaveTest, TransitionBranchFaultTest, VerifyFourEyesCompletenessTest, VerifyFourEyesTest, VerifyOutputTest, VersionRulesTest (`.java`)
 - test: test only
 
 #### TEST-3 | low | OPEN
