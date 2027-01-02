@@ -214,7 +214,7 @@ final class CloneWrites {
      * Opens the content of a file of a document at the tip of its target branch, a commit or one of its versions, under
      * the shared side of the maintenance lock, which is released when this call returns; see {@link Binaries#open}.
      * The reader the content is opened on is handed to the content, which closes it; on every other path it is closed
-     * here. The content takes the clone, the guard and the limit along, so it can reopen its blob after a repack.
+     * here. A commit id is not checked. The content takes the clone, the guard and the limit along, so it can reopen its blob after a repack.
      */
     StoreResult<BinaryContent> open(DocumentKey key, String path, String at) {
         Objects.requireNonNull(key, "key");

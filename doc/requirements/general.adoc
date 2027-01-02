@@ -160,6 +160,8 @@ key source that cannot be reached; a save whose per-attempt step refused with it
   error response); the subject stays pending
 * a signing key source that refuses
 * a save whose per-attempt step refused; nothing is pushed (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3])
+* a finalize of a document whose branch changes paths outside it; detail
+  `<branch>: <n> changed paths outside the document` (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6])
 * a draft expiry from a thread holding the shared side of the clone's maintenance lock, such as a re-entering save
   step, instead of a deadlock; detail
   `maintenance: re-entered from a callback that holds the shared lock` (xref:git-store.adoc#GDR-STORE-7[GDR-STORE-7])
@@ -176,13 +178,18 @@ operator makes in that source; no operation raises it today, since `PersonDirect
 (xref:git-store.adoc#GDR-STORE-19[GDR-STORE-19])
 |`MALFORMED` |malformed a|
 * start: a configuration that lacks a required key, or holds a malformed value, an invalid or duplicate alias, a
-  remote with user information or an anchor key equal to the commit-signing key, or names a provider that is missing,
-  not unique or whose id cannot be read
+  remote with user information, an unknown key in a section of `git-store` or an anchor key equal to the commit-signing
+  key, or names a provider that is missing, not unique or whose id cannot be read
 * a content a codec cannot decode
-* a save whose expected blob id is no full object id; the detail names the argument `expectedBlobIds`
+* a save whose expected blob id is no full object id, or whose expected path is no path of a repository; the detail
+  names the argument `expectedBlobIds`
   (xref:git-store.adoc#GDR-STORE-5[GDR-STORE-5])
 * a finalize that would write a gitlink; detail `entry: a gitlink path cannot be finalized`
   (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6])
+* a finalize that would change a path whose name is not UTF-8; detail
+  `entry: a name that is not UTF-8 cannot be finalized` (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6])
+* a save whose message could hide or imitate a trailer of the store; the detail names the rule, never the message
+  (xref:git-store.adoc#GDR-STORE-13[GDR-STORE-13])
 * a save of a draft holding a gitlink among its changed paths (without a merge base with the base: every entry of its
   tree); detail `draft: a gitlink path cannot be saved`
   (xref:git-store.adoc#GDR-STORE-3[GDR-STORE-3])

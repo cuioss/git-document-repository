@@ -160,6 +160,8 @@ Add the case to the design and to the Javadoc of `write`, and name `receive.fsck
 
 *Severity:* medium. *Category:* correctness. *Verified:* reproduced.
 
+*Fixed:* #314, a finalize that would put or delete a path whose name is not UTF-8 is `MALFORMED` with nothing written (GDR-STORE-6, `FinalizedPathsTest`).
+
 *Where:* `store/DocumentFinalization.java:719`, `:759-773`.
 
 *Claimed:* "A finalize must merge the document's working branch into `main` and store the merge commit as the next version" (`doc/requirements/git-store.adoc:78`).

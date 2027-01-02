@@ -352,12 +352,14 @@ The switch-over takes two steps:
 The aspect modules of the document store, `git-store` and the modules above it, change nothing in `pm-mcp-core`. The
 client uses `git-core` only, so no changed outcome of `git-store` reaches it, and it maps none of them. Examples:
 
-* `MALFORMED` instead of the passed-on `NOT_FOUND` for a save whose expected blob id is no full object id
+* `MALFORMED` instead of the passed-on `NOT_FOUND` for a save whose expected blob id is no full object id, and for one
+  whose expected path is no path of a repository
   (xref:../../git-store/doc/design.adoc#GDR-STORE-5[the design of GDR-STORE-5]);
 * the changed outcomes of a finalize (xref:../requirements/git-store.adoc#GDR-STORE-6[GDR-STORE-6],
   xref:../../git-store/doc/design.adoc#GDR-STORE-6[the design of GDR-STORE-6]):
 ** `OK` for a version the remote already holds at the version commit;
 ** the passed-on `CONFLICT` for a numbered entry `main` changed since the previous version;
+** `REFUSED` for a document whose branch changes paths outside it, and `MALFORMED` for a changed name that is not UTF-8;
 ** `MALFORMED` for a finalize that would write a gitlink, but not for a gitlink that `main` and the source hold
    unchanged in a numbered entry;
 * `REFUSED` for a draft expiry re-entered from a callback

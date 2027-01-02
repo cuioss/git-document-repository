@@ -251,6 +251,10 @@ public final class Binaries {
      * commit, or at one of its versions. The size of the blob is checked before it is opened, and a blob of at least
      * 64 KiB stored whole is read piece by piece; JGit 8.0.0 rebuilds a blob stored as a delta in memory. The caller
      * closes the returned content.
+     * <p>
+     * A commit id is not checked: the call takes no caller, so it cannot tell who may read the commit. It opens the file
+     * at every commit the clone holds, the content of a held branch ({@link StoreWriter#heldBranches()}) and the draft
+     * of another user included. An application must not take the commit id from a request unchecked.
      *
      * @param key  the document or entry
      * @param path the repository-relative path of a file of the document

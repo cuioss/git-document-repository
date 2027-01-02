@@ -455,9 +455,17 @@ normalization to NFC and without case:
 * Two edits where one names a directory of the other's path, such as puts of `a` and `a/b`, are refused (`edits:
   overlapping path`). JGit 8.0.0 `DirCacheEditor` keeps only one of them (`deleteOverlappingSubtree`), silently losing
   the other.
-* One overlap is allowed: a delete of a directory of a put's path, such as a delete of `a` with a put of `a/b`.
-  `DirCacheEditor` applies both, the file replaced by the directory. Every other overlap stays refused, a put of `a`
-  with a put or delete of `a/b` included, and so does a put below a key that the write both deletes and puts.
+* Two overlaps are allowed, each a delete and a put:
+** a delete of a directory of a put's path, such as a delete of `a` with a put of `a/b`: the file is replaced by the
+   directory;
+** deletes below a put's path, such as a put of `a` with deletes of `a/b` and `a/c`: the directory is replaced by the
+   file. The deletes must name every file the first parent's tree holds below `a`, each in its exact spelling; else the
+   write is refused (`edits: overlapping path`), since `DirCacheEditor` would drop the file no edit names. A parent that
+   holds nothing below `a` has nothing to name.
+* Every other overlap stays refused, a put of `a` with a put of `a/b` included, and so does a put below a key that the
+  write both deletes and puts. A put of `a` without any edit below it replaces a directory `a` of the tree, as
+  `DirCacheEditor` does; the store refuses that case as a conflict
+  (xref:../../git-store/doc/design.adoc#GDR-STORE-5[GDR-STORE-5]).
 * Puts must spell alike every directory of their path, and the path itself, that reaches the same comparison key. Puts
   of `Docs/x` and `docs/y` are refused (`edits: duplicate path`), also when a delete of the file `a` admits puts of
   `a/Docs/x` and `a/docs/y`; `a/x` and `a/y` stay valid. A delete creates no name, so its spelling is not compared.
@@ -1222,7 +1230,7 @@ link:{jgit-src}/treewalk/TreeWalk.java[`TreeWalk`]).
   an annotated tag or a tree is `NOT_FOUND`.
 * A detail names the input field (`revision`, `other`, `path`, `pathPrefix`, `range`, `from` or `to`) and the reason,
   never a path or content; a failure detail names the exception class.
-* A path keeps one rule, `RepositoryReader.isRepositoryPath`: repository-relative with `/` separators, not blank,
+* A path keeps one rule, `RepositoryReader.isRepositoryPath`: repository-relative with `/` separators, not blank, without a NUL,
   neither starting nor ending with `/`, without an empty, `.` or `..` segment. `history` and `blame` refuse another
   path as `NOT_FOUND` with the detail `path: not a valid path`, `snapshot` another prefix with
   `pathPrefix: not a valid path`. The rule reads the text only (`outsideThePathRule`, `withinThePathRule` of

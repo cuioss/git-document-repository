@@ -240,7 +240,7 @@ class BranchFaultTest {
             Files.createDirectories(reference.getParent());
             Files.writeString(reference, "");
 
-            value(writer.draft(author, key, put(paths.inside()), word()));
+            value(writer.draft(author, key, put(InputFixture.below(key, word())), word()));
             var saved = writer.save(author, ATTESTATION, key, Map.of(), word());
             var version = writer.finalizeVersion(author, ATTESTATION, key);
             var fetched = writer.fetch();
@@ -400,7 +400,7 @@ class BranchFaultTest {
 
             var fetched = writer.fetch();
             var mainAfterFetch = tip(writer.repository(), StoreReferences.MAIN);
-            value(writer.draft(author, key, put(word()), word()));
+            value(writer.draft(author, key, put(InputFixture.below(key, word())), word()));
             var saved = writer.save(author, ATTESTATION, key, Map.of(), word());
             var version = writer.finalizeVersion(author, ATTESTATION, key);
             value(writer.draft(author, branchKey, put(word()), word()));
@@ -466,7 +466,7 @@ class BranchFaultTest {
         var key = documentKey();
 
         try (var writer = value(open(remote))) {
-            value(writer.draft(author, key, put(word()), word()));
+            value(writer.draft(author, key, put(InputFixture.below(key, word())), word()));
             var saved = writer.save(author, ATTESTATION, key, Map.of(), word());
             var main = file(writer.repository(), StoreReferences.MAIN);
             Files.createDirectories(main.getParent());

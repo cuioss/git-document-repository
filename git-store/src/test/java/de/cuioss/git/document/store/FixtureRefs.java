@@ -266,7 +266,7 @@ final class FixtureRefs {
     }
 
     /** Points a reference at an object by a forced update, which parses the object, and returns the object. */
-    private static ObjectId force(Repository repository, String ref, ObjectId id) throws IOException {
+    static ObjectId force(Repository repository, String ref, ObjectId id) throws IOException {
         RefUpdate update = repository.updateRef(ref);
         update.setNewObjectId(id);
         update.setForceUpdate(true);
