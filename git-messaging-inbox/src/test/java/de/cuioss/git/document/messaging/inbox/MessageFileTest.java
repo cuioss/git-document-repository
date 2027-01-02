@@ -76,7 +76,6 @@ class MessageFileTest {
     @CsvSource(delimiter = '|', textBlock = """
             subject: Please review      | subject: 7
             sender: p-ben               | other: p-ben
-            https://app.example/        | a b
             2026-12-01T08:00:00Z        | yesterday
             2026-12-02T08:00:00.500Z    | tomorrow
             document: register/note     | document: register:note
@@ -92,15 +91,45 @@ class MessageFileTest {
 
         assertAll(
                 () -> assertNotEquals(FILE, changed, "the test changes the file"),
-                () -> assertEquals(Optional.empty(), MessageFile.decode(KEY, bytes(changed))));
+                () -> assertEquals(MessageFile.Held.UNREADABLE, MessageFile.read(KEY, bytes(changed))));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            https://app.example/register/note/1 | javascript:alert(1)
+            https://app.example/register/note/1 | JavaScript:alert(1)
+            https://app.example/register/note/1 | javascript://%0aalert(1)
+            https://app.example/register/note/1 | javascript:alert('a b')
+            https://app.example/register/note/1 | data:text/html,a
+            https://app.example/register/note/1 | vbscript:/a
+            https://app.example/register/note/1 | ``
+            https://app.example/register/note/1 | ../other
+            https://app.example/register/note/1 | mailto:ada@app.example
+            https://app.example/register/note/1 | https:/app.example/register/note/1
+            https://app.example/register/note/1 | https://user@app.example/register/note/1
+            subject: Please review              | subject: "Please\\nreview"
+            https://app.example/register/note/1 | a b
+            subject: Please review              | subject: " "
+            sender: p-ben                       | sender: ""
+            sender: p-ben                       | sender: p ben
+            sender: p-ben                       | sender: "p-ben\\nx"
+            """, quoteCharacter = '`')
+    @DisplayName("GDR-INBOX-1: a file whose sender, subject or link no send can write is no message")
+    void refusesWhatNoSendWrites(String text, String replacement) {
+        var changed = FILE.replace(text, replacement);
+
+        assertAll(
+                () -> assertNotEquals(FILE, changed, "the test changes the file"),
+                () -> assertEquals(MessageFile.Held.FOREIGN, MessageFile.read(KEY, bytes(changed))));
     }
 
     @Test
     @DisplayName("GDR-INBOX-1: a message at the bound is read back, also when every character is escaped, one above is not")
     void bindsTheLengthOfAMessage() {
-        // the codec writes a byte order mark as an escape sequence
-        var text = "\uFEFF".repeat(MessageFile.MAX_LENGTH - 1);
-        var link = URI.create("a".repeat(MessageFile.MAX_LENGTH));
+        // the codec writes a control character as an escape sequence of four characters
+        var text = "\u0001".repeat(MessageFile.MAX_LENGTH - 1);
+        var link = URI.create("https://app.example/"
+                + "a".repeat(MessageFile.MAX_LENGTH - "https://app.example/".length()));
         var fragment = new DocumentLink("register", "note", "1",
                 List.of(new TypedLink.Part("p", "x".repeat(MessageFile.MAX_LENGTH - "register/note/1/p/".length()))));
         var longer = new DocumentLink("register", "note", "1",
@@ -116,7 +145,9 @@ class MessageFileTest {
                 () -> assertFalse(MessageFile.isWithinBound(new MessageBody("a", "", longer), link),
                         "a link text above the bound"),
                 () -> assertFalse(MessageFile.isWithinBound(body(), URI.create("a" + link))),
-                () -> assertEquals(Optional.empty(), MessageFile.decode(KEY, MessageFile.encode(above))));
+                () -> assertEquals(Optional.empty(), MessageFile.decode(KEY, MessageFile.encode(above))),
+                () -> assertEquals(MessageFile.Held.FOREIGN, MessageFile.read(KEY, bytes(FILE.replace("p-ben",
+                        "p".repeat(MessageFile.MAX_LENGTH + 1)))), "a sender above the bound"));
     }
 
     @Test

@@ -17,6 +17,7 @@ package de.cuioss.git.document.messaging;
 
 import java.net.URI;
 import java.util.Objects;
+import java.util.Optional;
 
 
 import de.cuioss.git.document.store.Attestation;
@@ -76,6 +77,25 @@ public sealed interface Delivery permits Delivery.Internal, Delivery.External {
      * @return the absolute link
      */
     URI link();
+
+    /**
+     * Names the rule a link breaks that no link of a delivery breaks (GDR-MSG-4). {@code messaging.link-template} is
+     * held to the same rules, so a channel that keeps messages asks this for a link it reads back.
+     * <ul>
+     * <li>the link is absolute and hierarchical;</li>
+     * <li>its scheme is none that carries a script or a document: {@code javascript}, {@code vbscript},
+     * {@code data};</li>
+     * <li>with the scheme {@code http} or {@code https} it names a host;</li>
+     * <li>it holds no user information.</li>
+     * </ul>
+     *
+     * @param link the link
+     * @return the rule, never a part of the link; empty for a link a delivery can have
+     * @throws NullPointerException if {@code link} is {@code null}
+     */
+    static Optional<String> linkRefusal(URI link) {
+        return LinkTemplate.refusal(Objects.requireNonNull(link, "link"));
+    }
 
     /**
      * A delivery of the type {@link CommunicationType#INTERNAL}, with the sender's {@link Caller} and the
@@ -139,6 +159,9 @@ public sealed interface Delivery permits Delivery.Internal, Delivery.External {
     /**
      * A delivery of a type other than {@link CommunicationType#INTERNAL}, with the sender's pseudonym and the address
      * of the recipient.
+     * <p>
+     * The address is what the person directory holds, and nothing checked it. The channel validates it for its protocol
+     * before use, line breaks included.
      *
      * @param sender    the pseudonym of the sender
      * @param recipient the pseudonym of the recipient

@@ -62,4 +62,14 @@ public record TaskQuery(@Nullable String person, @Nullable String kind) {
     public TaskQuery withKind(String id) {
         return new TaskQuery(person, Objects.requireNonNull(id, "id"));
     }
+
+    /**
+     * Renders the type only, never a pseudonym (GDR-NFR-3).
+     *
+     * @return the rendering
+     */
+    @Override
+    public String toString() {
+        return "TaskQuery";
+    }
 }

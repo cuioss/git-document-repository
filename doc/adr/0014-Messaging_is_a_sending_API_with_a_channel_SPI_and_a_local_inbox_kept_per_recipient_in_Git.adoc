@@ -43,15 +43,15 @@ each says. Both modules exist.
 ** `git-messaging-inbox` is the application-local channel with the inbox.
 ** The edges are `git-messaging` -> `git-store` and `git-messaging-inbox` -> `git-messaging` and `git-forms`.
    Neither module depends on `git-directory`.
-* *D2, communication types (owner, 2026-12-08).* A type is an open id from the communication-type catalog of PLAN-07,
-  such as `CommunicationType.of("teams")`. The constants `INTERNAL` and `EMAIL` name the types every application has.
+* *D2, communication types (owner, 2026-12-08).* A type is an open id from the communication-type catalog
+  (xref:../requirements/git-directory.adoc#GDR-DIR-16[GDR-DIR-16]), such as `CommunicationType.of("teams")`. The
+  constants `INTERNAL` and `EMAIL` name the types every application has.
 * *D3, the call (owner, 2026-12-11).* A message is sent by `send(sender, attestation, recipients, body, types...)`.
   The recipients are a separate argument of pseudonyms, so one body can go to different people. This replaces the call
   `send(sender, attestation, body, types...)` of 2026-12-08, which named no recipients.
 * *D4, the sender (owner, 2026-12-08).* The sender is `(authority, subject)`, resolved to its pseudonym through
-  `PersonDirectory`, as xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19] requires of every save. That
-  section records that `git-store` does not do this yet. Delivery to `INTERNAL` is a signed, attested save. An external
-  channel receives the sender's pseudonym only.
+  `PersonDirectory`, as xref:../../git-store/doc/design.adoc#GDR-STORE-19[GDR-STORE-19] requires of every save. Delivery
+  to `INTERNAL` is a signed, attested save. An external channel receives the sender's pseudonym only.
 * *D5, the channel SPI (owner, 2026-12-07).* The application implements further channels, such as e-mail or a chat
   tool, and maps the types of the catalog to them. The SPI states what an implementation may throw, by the owner's rule
   on broad exceptions of the same day. D22 limits the mapping.
@@ -109,7 +109,7 @@ with the step it names. Until that step has landed, the three decisions hold as
 they stand here.
 
 * *D13, tasks are computed (owner, 2026-12-08).* A task is never stored, like the deadlines of `git-forms`.
-** A workflow state may declare `notify: <team>/<role>`, a key in the format of PLAN-15.
+** A workflow state may declare `notify: <team>/<role>`, the key of a role.
 ** A document in such a state is a task of every holder of that role. The holders come from
    `PersonDirectory.find(PersonQuery)` (ADR-0010).
 ** Leaving the state ends the task; no user marks it done.
@@ -124,20 +124,20 @@ they stand here.
 ** Nothing is stored; the window the application keeps prevents a second send. D18 states the limit.
 * *D15, finalize requests by an agent (owner, 2026-12-08).* An agent asking to finalize a document sends a message to
   the holders of the role the workflow names, with `notify: <team>/<role>`. The message carries the document link and
-  the requester's comment. Rights stay opaque (PLAN-15): the library lists the holders of a role, never of a right.
-* *D16, deferred (owner, 2026-12-08).*
+  the requester's comment. Rights stay opaque: the library lists the holders of a role, never of a right.
+* *D16, assignment and attachments (owner, 2026-12-08 and 2027-01-02).*
 ** Assigning a document or a task to a person is deferred. The concept records the proposal of a typed-link field
    plus an inbox task.
-** Attachments to a message are deferred until PLAN-21's binary content service exists.
+** Attachments to a message are wanted. No module offers them: a body holds what D7 names.
 
 === Rules the design adds
 
 These rules close gaps the decisions above leave. The owner confirmed them on 2026-12-16, and the owner may change them.
 
-* *D17, unknown recipients.* A recipient is resolved through `PersonDirectory` before any delivery. A former member or
-  an unknown pseudonym receives nothing, with the outcome `UNKNOWN_RECIPIENT`. Without this rule, a send would write
-  messages for an erased person. A recipient the directory cannot answer for receives nothing either. Its outcome is
-  the directory's, such as `UNAVAILABLE`, never `UNKNOWN_RECIPIENT`.
+* *D17, unknown recipients.* A recipient is resolved through `PersonDirectory` before any delivery to that recipient. A
+  former member or an unknown pseudonym receives nothing, with the outcome `UNKNOWN_RECIPIENT`. Without this rule, a
+  send would write messages for an erased person. A recipient the directory cannot answer for receives nothing either.
+  Its outcome is the directory's, such as `UNAVAILABLE`, never `UNKNOWN_RECIPIENT`.
 * *D18, the notification window.* The window of D14 excludes `since` and includes `until`, so adjacent windows share
   no deadline. The kept window prevents a second send after a completed run only. A run that stops after a send and
   before it keeps the window end sends that window again. A notification can therefore arrive twice.
@@ -291,15 +291,15 @@ keeps the window instead.
 * The history of `persons` keeps done, removed and erased messages until the next rotation.
 * The library neither retries nor schedules: the application owns both.
 * Assignment to a person and attachments are not available.
-* `git-messaging` builds on the person directory work of PLAN-03 and the contacts and type catalog of PLAN-07.
-* `git-messaging-inbox` needs `git-messaging`, the workflow model of PLAN-15 and PLAN-16, the person search of PLAN-19
-  and the document search of `git-forms`. It uses the collection kind `PER_KEY` of `git-store`.
+* `git-messaging` builds on the person directory and the contacts of its entries.
+* `git-messaging-inbox` needs `git-messaging`, the workflow model and the document search of `git-forms`, and
+  the person search. It uses the collection kind `PER_KEY` of `git-store`.
 * The rotation of ADR-0012 carries the recipient branches as D32 says; the rest of it is a later plan.
 
 === When this is revisited
 
-When an application needs attachments or assignment to a person. Also when a channel needs retries in the library, or
-one recipient's branch grows beyond what a fetch handles.
+When an application needs assignment to a person, or attachments are built. Also when a channel needs retries in the
+library, or one recipient's branch grows beyond what a fetch handles.
 
 == Links
 

@@ -97,6 +97,23 @@ class InboxRemovalTest {
     }
 
     @Test
+    @DisplayName("GDR-INBOX-4: a message another instance marked done after the instant of the run stays")
+    void keepsAMessageDoneAfterTheRun(@Remote LocalRemote remote) {
+        var recipient = pseudonym();
+        try (var ahead = open(remote, temp);var instance = open(remote, temp)) {
+            var message = delivered(ahead.inbox(), recipient);
+            ahead.clock().advance(Period.ofDays(200));
+            var done = done(ahead.inbox(), message);
+
+            var removed = instance.inbox().expire(caller(pseudonym()), attestation(), START);
+
+            assertAll(
+                    () -> assertEquals(StoreResult.ok(0), removed),
+                    () -> assertEquals(List.of(done), value(instance.inbox().find(InboxQuery.of(recipient)))));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-INBOX-4: messaging.inbox.retention sets the period; one beyond the calendar never ends")
     void followsTheConfiguredRetention(@Remote LocalRemote remote) {
         var recipient = pseudonym();
@@ -153,6 +170,23 @@ class InboxRemovalTest {
 
             assertAll(
                     () -> assertEquals(StoreResult.ok(1), removed),
+                    () -> assertEquals(Set.of(path), files(remote.repository(), branch(recipient)).keySet()));
+            LogAsserts.assertLogMessagePresent(TestLogLevel.WARN,
+                    GitMessagingInboxLogMessages.WARN.UNREADABLE_KEPT.format(1));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-4: a done file no send can write is kept and counted like an unreadable one")
+    void keepsAFileNoSendWrites(@Remote LocalRemote remote) throws Exception {
+        var recipient = pseudonym();
+        var path = "inbox/" + recipient + "/" + Ulid.next() + ".yaml";
+        commit(remote.repository(), branch(recipient), Map.of(path, fileNoSendWrites(SCRIPT, START)), START);
+        try (var instance = open(remote, temp)) {
+            var removed = instance.inbox().expire(caller(pseudonym()), attestation(), START.plus(Duration.ofDays(90)));
+
+            assertAll(
+                    () -> assertEquals(StoreResult.ok(0), removed),
                     () -> assertEquals(Set.of(path), files(remote.repository(), branch(recipient)).keySet()));
             LogAsserts.assertLogMessagePresent(TestLogLevel.WARN,
                     GitMessagingInboxLogMessages.WARN.UNREADABLE_KEPT.format(1));

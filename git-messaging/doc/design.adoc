@@ -34,8 +34,8 @@ other delivery carries neither (<<GDR-MSG-3>>).
 (<<GDR-MSG-4>>).
 |D27 |The outcome list `MessagingOutcome` has channel constants of its own, `FAILED` and `UNAVAILABLE` among them
 (<<GDR-MSG-7>>).
-|D28 |`DROPPED` is the one outcome of a delivery left out because its channel already serves the recipient. A dropped
-fallback ends its chain (<<GDR-MSG-6>>).
+|D28 |`DROPPED` is the one outcome of a delivery left out because its channel was already called for the recipient. A
+dropped fallback ends its chain (<<GDR-MSG-6>>).
 |D29 |`PersonDirectory.entry` answers the passed-on `NOT_FOUND` for a pseudonym without an entry; the module reports it
 as `UNKNOWN_RECIPIENT` (<<GDR-MSG-3>>).
 |===
@@ -52,9 +52,9 @@ no requirement asks for:
   its channel free for a later requested type or a fallback.
 * *The fallback chain passes two kinds of step*: a type without a mapped channel and a type the recipient has no
   contact of. The requested type itself is of the second kind.
-* *A requested type whose own channel serves the recipient is `DROPPED`, in either pass.* The recipient is reached
-  over that channel, so the type does not fall back to a second one. Two types on one channel therefore give one
-  delivery in whichever order the call names them.
+* *A requested type whose own channel was already called for the recipient is `DROPPED`, in either pass.* The type does
+  not fall back to a second channel. The recipient's report with the same used type and another outcome tells
+  whether the recipient was reached. Two types on one channel therefore give one call of the channel in whichever order the send names them.
 * *A type named twice in `messaging.fallback` is `MALFORMED`.* The second entry could never deliver.
 * *`messaging.channels` may be absent.* Every requested type is then `NO_CHANNEL`. A consumer can open the messaging
   before it has a channel.
@@ -71,7 +71,8 @@ Requirement: xref:../../doc/requirements/git-messaging.adoc#GDR-MSG-1[GDR-MSG-1]
 
 `MessageBody` is a record of a subject, a text and a `TypedLink.DocumentLink`. It has no further component, so a body
 can hold nothing else. Its constructor refuses only a `null` subject or text. The rules are checked by `send`, which
-returns a result, through the package-private `MessageBody.refusal()`:
+returns a result, through `MessageBody.refusal()`. The method is public, so a channel that keeps messages can hold a
+body it reads back to the same rules:
 
 [cols="2,3"]
 |===
@@ -186,9 +187,12 @@ accepted only when every link it can give is absolute, so filling never fails. T
 |every `%` starts an escape of two hexadecimal digits |`messaging.link-template: a percent sign without two hexadecimal
 digits`
 |filled, it is a hierarchical URI with a scheme |`messaging.link-template: not an absolute link`
+|its scheme is not `javascript`, `vbscript` or `data`, in any case of letters |`messaging.link-template: a scheme that
+carries content`
+|with the scheme `http` or `https`, in any case of letters, it names a host |`messaging.link-template: no host`
+|it holds no user information |`messaging.link-template: user information`
 |its placeholders lie in the path, the query or the fragment |`messaging.link-template: a placeholder outside path,
 query and fragment`
-|it holds no user information |`messaging.link-template: user information`
 |===
 
 * *`{parts}`* takes the pairs after the document, each as `/<name>/<id>` and all in their order, and the empty text for
@@ -200,6 +204,16 @@ query and fragment`
 * *No part needs encoding.* An alias, a kind, an id and the name of a pair consist of `[A-Za-z0-9_-]`, which are
   unreserved characters in a path, a query and a fragment, and the `/` between the pairs is valid in all three (link:https://www.rfc-editor.org/rfc/rfc3986#section-2.3[RFC 3986, 2.3]).
 * *An opaque URI is refused.* `mailto:{id}` has a scheme and no hierarchy; it is no link to a document.
+* *A hierarchical form does not make a script an address.* `javascript://%0aalert(1)` parses as a hierarchical URI, so
+  the three schemes are refused by name. Navigating to a `javascript:` URL runs its script
+  (link:https://html.spec.whatwg.org/multipage/browsing-the-web.html#the-javascript:-url-special-case[HTML, The
+  `javascript:` URL special case]), and a `data:` URL holds its content
+  (link:https://www.rfc-editor.org/rfc/rfc2397[RFC 2397]). `vbscript` is refused as a rule of this project. Another scheme, such as `app:/documents/{id}`, is accepted without a host.
+* *A web link names a host.* An `http` or `https` URI with an empty host is invalid
+  (link:https://www.rfc-editor.org/rfc/rfc9110#section-4.2.1[RFC 9110, 4.2.1 and 4.2.2]). The rule reads the authority
+  and not `URI.getHost()`, which is `null` for a name with an underscore.
+* *One set of rules for both directions.* `Delivery.linkRefusal(URI)` names the rule a link breaks. `open` applies it to
+  the filled template. A channel can apply it to a link it reads back.
 * *A missing or blank template* is `messaging.link-template is missing` or `messaging.link-template is malformed`
   (<<GDR-MSG-5>>, the configuration).
 
@@ -250,7 +264,13 @@ and never a value:
 list turns the fallback off; a type named twice is refused (<<GDR-MSG-6>>)
 |`messaging.channels` |no |a map from the id of a communication type to the id of a channel; absent, no type has a
 channel
+|`messaging.inbox` |no |not read: the section of `git-messaging-inbox`
 |===
+
+*An unknown key is refused*, as `messaging.<key> is unknown`. A misspelt `fallback` would otherwise leave the default
+chain in force and send over a channel the operator excluded. The keys are checked before their values, so a misspelt
+`link-template` is named and not reported as missing. A key that is no text of up to 64 letters, digits, `_`, `.` and
+`-` is not repeated: the detail is `messaging: a key is unknown`.
 
 === Opening and selection
 
@@ -294,8 +314,8 @@ was called with. A current member is served in two passes over the requested typ
 *First pass, the direct deliveries.* For each requested type:
 
 . no mapped channel: `NO_CHANNEL`;
-. its channel was already called for this recipient: `DROPPED`, naming the type that channel was called with. This
-  holds whether or not the recipient has a contact of the type;
+. its channel was already called for this recipient, whatever it returned: `DROPPED`, naming the type that channel was
+  called with. This holds whether or not the recipient has a contact of the type;
 . the type is `INTERNAL`, or the recipient has a contact of it: the channel is called, and its result is the outcome;
 . otherwise the type waits for the second pass.
 

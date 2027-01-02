@@ -275,8 +275,8 @@ ends without a delivery
 |`UNKNOWN_RECIPIENT` |unknown recipient |a former member, or a pseudonym the directory holds no entry for
 (xref:git-messaging.adoc#GDR-MSG-3[GDR-MSG-3])
 |`NO_CHANNEL` |no channel |a requested type that `messaging.channels` maps to no channel
-|`DROPPED` |dropped |a delivery left out because its channel already serves the recipient in this call: a fallback
-landing there, or the later of two requested types on one channel
+|`DROPPED` |dropped |a delivery left out because its channel was already called for the recipient in this send: a
+fallback landing there, or the later of two requested types on one channel
 |`FAILED` |failed |a channel that reports a failed delivery
 |`UNAVAILABLE` |unavailable |a channel that cannot be reached
 |===

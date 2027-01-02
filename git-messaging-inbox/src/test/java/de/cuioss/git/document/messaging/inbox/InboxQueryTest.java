@@ -200,6 +200,32 @@ class InboxQueryTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {SCRIPT, "javascript://%0aalert(1)", "javascript:alert('a b')", "../other"})
+    @DisplayName("GDR-INBOX-2: a pushed file no send can write is returned by no query and stops no other message")
+    void leavesOutAFileNoSendWrites(String link, @Remote LocalRemote remote) throws Exception {
+        var recipient = pseudonym();
+        var id = Ulid.next();
+        commit(remote.repository(), branch(recipient), Map.of("inbox/" + recipient + "/" + id + ".yaml",
+                fileNoSendWrites(link, null)), START);
+        try (var instance = open(remote, temp)) {
+            var inbox = instance.inbox();
+            var delivered = inbox.deliver(delivery(pseudonym(), recipient, body()));
+
+            var found = inbox.find(InboxQuery.of(recipient));
+            var open = inbox.find(InboxQuery.of(recipient).withStatus(InboxQuery.Status.OPEN));
+            var marked = inbox.markDone(caller(recipient), attestation(), id, "0".repeat(40));
+
+            assertAll(
+                    () -> assertTrue(delivered.isDelivered()),
+                    () -> assertEquals(1, value(found).size(), "the delivered message alone"),
+                    () -> assertNotEquals(id, value(found).getFirst().id()),
+                    () -> assertEquals(found, open),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.MALFORMED,
+                            "inbox: " + id + ": the file cannot be read as a message"), marked));
+        }
+    }
+
     /** The index tells such a file without its content, so it is neither a missing message nor a source left unread. */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})

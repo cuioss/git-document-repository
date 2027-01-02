@@ -110,6 +110,25 @@ class InboxRotationTest {
     }
 
     @Test
+    @DisplayName("GDR-INBOX-8: a file no send can write is not carried and stops no open message")
+    void leavesBehindAFileNoSendWrites(@Remote LocalRemote old, @Remote LocalRemote rotated) throws Exception {
+        var recipient = pseudonym();
+        commit(old.repository(), branch(recipient), Map.of("inbox/" + recipient + "/" + Ulid.next() + ".yaml",
+                fileNoSendWrites(SCRIPT, null)), START);
+        try (var from = open(old, temp);var to = open(rotated, temp)) {
+            var message = delivered(from.inbox(), recipient);
+
+            var carried = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+
+            assertAll(
+                    () -> assertEquals(StoreResult.ok(1), carried),
+                    () -> assertEquals(Set.of("inbox/" + recipient + "/" + message.id() + ".yaml"),
+                            files(rotated.repository(), branch(recipient)).keySet()),
+                    () -> assertEquals(List.of(message), value(to.inbox().find(InboxQuery.of(recipient)))));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-INBOX-8: a file that is no message, the same repository and a closed inbox carry nothing")
     void refusesBeforeWriting(@Remote LocalRemote old, @Remote LocalRemote rotated) throws Exception {
         var recipient = pseudonym();

@@ -254,6 +254,45 @@ class DueNotificationsTest {
     }
 
     @Test
+    @DisplayName("GDR-INBOX-7: a document on main and one of a numbered kind are dated from the branch they lie on")
+    void coversMainAndANumberedKind(@Remote LocalRemote remote) throws Exception {
+        var past = "answer-by: \"2026-11-01\"";
+        var finalized = Versions.onMain(remote, notes()).save(START, content(DRAFT)).save(day(1), content(DRAFT, past))
+                .save(day(2), content(DRAFT, past));
+        var numbered = new Versions(remote, risks()).save(START, content(DRAFT)).save(day(3), content(DRAFT, past))
+                .save(day(4), content(DRAFT, past));
+        try (var searches = Searches.open(remote, temp, notes(), risks())) {
+
+            var found = found(searches, Instant.EPOCH, END);
+
+            assertAll(
+                    () -> assertEquals(List.of(finalized.key(), numbered.key()),
+                            found.stream().map(DueNotification::key).toList()),
+                    () -> assertEquals(List.of(day(1), day(3)),
+                            found.stream().map(DueNotification::becameDue).toList(), "the save that set the date"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-INBOX-7: a match saved between the read of the index and the search gives no list")
+    void refusesAMatchSavedMeanwhile(@Remote LocalRemote remote) throws Exception {
+        var note = new Versions(remote, notes()).save(START, content(DRAFT, "answer-by: \"2026-11-01\""));
+        try (var searches = Searches.open(remote, temp, notes())) {
+            var window = DueQuery.window(Instant.EPOCH, END);
+            var before = searches.index().view();
+            note.save(day(1), content(DRAFT, "answer-by: \"2026-11-02\""));
+            value(searches.writer().fetch());
+
+            var moved = searches.due().find(window, before);
+
+            assertAll(
+                    () -> assertEquals(StoreResult.of(StoreOutcome.UNAVAILABLE, DueNotifications.MOVED), moved),
+                    () -> assertEquals(1, value(searches.due().find(window, searches.index().view())).size(),
+                            "the next search answers"));
+        }
+    }
+
+    @Test
     @DisplayName("GDR-INBOX-7: an inverted window, an unknown kind, a broken document and a stale index give no list")
     void refusesWithoutAnswer(@Remote LocalRemote remote) throws Exception {
         try (var searches = Searches.open(remote, temp, notes())) {

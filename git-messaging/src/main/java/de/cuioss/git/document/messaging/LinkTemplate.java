@@ -18,7 +18,10 @@ package de.cuioss.git.document.messaging;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 
@@ -26,6 +29,7 @@ import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.store.TypedLink.DocumentLink;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The link template of {@code messaging.link-template} (GDR-MSG-4): a text such as
@@ -36,7 +40,8 @@ import de.cuioss.git.document.store.TypedLink.DocumentLink;
  * <ul>
  * <li>it holds {@value #ID}, without which no link names a document; {@value #ALIAS} and {@value #KIND} are
  * optional;</li>
- * <li>filled, it is a hierarchical URI with a scheme and without user information;</li>
+ * <li>filled, it is a hierarchical URI with a scheme and without user information. Its scheme carries no script or
+ * document ({@code javascript}, {@code vbscript}, {@code data}), and {@code http} and {@code https} name a host;</li>
  * <li>every percent sign of its text starts an escape of two hexadecimal digits, so no part of a link completes or
  * changes an escape;</li>
  * <li>its placeholders lie in the path, the query or the fragment. There every character of an alias, a kind and an id
@@ -64,11 +69,11 @@ final class LinkTemplate {
     /** The detail of a template without the placeholder of the id. */
     static final String NO_ID = MessagingConfiguration.KEY_LINK_TEMPLATE + ": no placeholder " + ID;
 
-    /** The detail of a template that gives no absolute link. */
-    static final String NOT_ABSOLUTE = MessagingConfiguration.KEY_LINK_TEMPLATE + ": not an absolute link";
+    private static final String RULE = MessagingConfiguration.KEY_LINK_TEMPLATE + ": ";
+    private static final String RULE_ABSOLUTE = "not an absolute link";
 
-    /** The detail of a template with user information. */
-    static final String USER_INFORMATION = MessagingConfiguration.KEY_LINK_TEMPLATE + ": user information";
+    /** The detail of a template that gives no absolute link. */
+    static final String NOT_ABSOLUTE = RULE + RULE_ABSOLUTE;
 
     /** The detail of a template with a placeholder in its scheme or its authority. */
     static final String PLACEHOLDER_MISPLACED = MessagingConfiguration.KEY_LINK_TEMPLATE
@@ -77,6 +82,11 @@ final class LinkTemplate {
     /** The detail of a template with a percent sign that starts no escape of two hexadecimal digits. */
     static final String INCOMPLETE_ESCAPE = MessagingConfiguration.KEY_LINK_TEMPLATE
             + ": a percent sign without two hexadecimal digits";
+
+    /** The schemes whose links carry what a browser runs or shows, in place of an address. */
+    private static final Set<String> CONTENT_SCHEMES = Set.of("javascript", "vbscript", "data");
+
+    private static final Set<String> HOST_SCHEMES = Set.of("http", "https");
 
     private static final Pattern PERCENT_WITHOUT_ESCAPE = Pattern.compile("%(?![0-9A-Fa-f]{2})");
 
@@ -112,17 +122,33 @@ final class LinkTemplate {
         } catch (URISyntaxException _) {
             return StoreResult.of(StoreOutcome.MALFORMED, NOT_ABSOLUTE);
         }
-        if (!first.isAbsolute() || first.isOpaque()) {
-            return StoreResult.of(StoreOutcome.MALFORMED, NOT_ABSOLUTE);
+        Optional<String> refusal = refusal(first);
+        if (refusal.isPresent()) {
+            return StoreResult.of(StoreOutcome.MALFORMED, RULE + refusal.get());
         }
         if (!first.getScheme().equals(second.getScheme())
                 || !Objects.equals(first.getRawAuthority(), second.getRawAuthority())) {
             return StoreResult.of(StoreOutcome.MALFORMED, PLACEHOLDER_MISPLACED);
         }
-        if (first.getRawAuthority() != null && first.getRawAuthority().contains("@")) {
-            return StoreResult.of(StoreOutcome.MALFORMED, USER_INFORMATION);
-        }
         return StoreResult.ok(new LinkTemplate(template));
+    }
+
+    /** Names the rule a filled link breaks ({@link Delivery#linkRefusal(URI)}). */
+    static Optional<String> refusal(URI link) {
+        @Nullable String scheme = link.getScheme();
+        if (scheme == null || link.isOpaque()) {
+            return Optional.of(RULE_ABSOLUTE);
+        }
+        String lowerCase = scheme.toLowerCase(Locale.ROOT);
+        if (CONTENT_SCHEMES.contains(lowerCase)) {
+            return Optional.of("a scheme that carries content");
+        }
+        @Nullable String authority = link.getRawAuthority();
+        // an authority without a host starts with the colon of its port
+        if (HOST_SCHEMES.contains(lowerCase) && (authority == null || authority.startsWith(":"))) {
+            return Optional.of("no host");
+        }
+        return authority != null && authority.contains("@") ? Optional.of("user information") : Optional.empty();
     }
 
     /**

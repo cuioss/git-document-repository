@@ -26,6 +26,7 @@ import static de.cuioss.git.document.messaging.MessagingFixtures.sender;
 import static de.cuioss.git.document.messaging.MessagingFixtures.sent;
 import static de.cuioss.git.document.messaging.MessagingFixtures.word;
 import static org.easymock.EasyMock.anyObject;
+import static org.easymock.EasyMock.anyString;
 import static org.easymock.EasyMock.expect;
 import static org.easymock.EasyMock.mock;
 import static org.easymock.EasyMock.replay;
@@ -44,6 +45,8 @@ import java.util.Map;
 
 import de.cuioss.git.document.messaging.MessagingFixtures.Persons;
 import de.cuioss.git.document.store.Attestation;
+import de.cuioss.git.document.store.PersonDirectory;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -87,6 +90,36 @@ class SendReceiptTest {
                                 MessagingOutcome.DELIVERED, CommunicationType.EMAIL, null)), receipt.reports(),
                         "the delivery made before the exception"));
         verify(mail);
+    }
+
+    @Test
+    @DisplayName("GDR-MSG-7: an exception of the person directory propagates unchanged, the receipt holding the reports before it")
+    void holdsReportsBeforeDirectoryException() {
+        var thrown = new IllegalStateException("a defect of the directory");
+        String first = pseudonym();
+        String second = pseudonym();
+        PersonDirectory directory = mock(PersonDirectory.class);
+        expect(directory.pseudonym(anyString(), anyString())).andStubReturn(StoreResult.ok(pseudonym()));
+        expect(directory.entry(first)).andReturn(StoreResult.ok(MessagingFixtures.member(first,
+                contact(CommunicationType.EMAIL, address()))));
+        expect(directory.entry(second)).andThrow(thrown);
+        replay(directory);
+        var messaging = opened(Messaging.open(configuration(null, Map.of("email", "mail")), directory,
+                List.of(channel("mail").channel())));
+        var receipt = new SendReceipt();
+        var sender = sender();
+        var body = body();
+        var attestation = Attestation.empty();
+        var recipients = List.of(first, second);
+
+        var propagated = assertThrows(IllegalStateException.class,
+                () -> messaging.send(sender, attestation, recipients, body, receipt, CommunicationType.EMAIL));
+
+        assertAll("the exception and what was done before it",
+                () -> assertSame(thrown, propagated, "the exception of the directory, unchanged"),
+                () -> assertEquals(List.of(new DeliveryReport(first, CommunicationType.EMAIL,
+                                MessagingOutcome.DELIVERED, CommunicationType.EMAIL, null)), receipt.reports(),
+                        "the delivery to the first recipient"));
     }
 
     /**

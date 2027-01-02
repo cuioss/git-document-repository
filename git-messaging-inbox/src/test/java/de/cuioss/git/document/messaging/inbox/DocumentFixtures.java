@@ -34,10 +34,12 @@ import de.cuioss.git.document.forms.DocumentTemplate;
 import de.cuioss.git.document.forms.DocumentUnits;
 import de.cuioss.git.document.forms.FormSchema;
 import de.cuioss.git.document.forms.Kind;
+import de.cuioss.git.document.forms.Numbering;
 import de.cuioss.git.document.forms.StageSet;
 import de.cuioss.git.document.messaging.inbox.InboxFixtures.Persons;
 import de.cuioss.git.document.messaging.inbox.InboxFixtures.Signing;
 import de.cuioss.git.document.messaging.inbox.InboxFixtures.TestClock;
+import de.cuioss.git.document.store.DocumentCollection;
 import de.cuioss.git.document.store.DocumentKey;
 import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.StoreIndex;
@@ -46,6 +48,7 @@ import de.cuioss.git.document.store.StoreWriter;
 import de.cuioss.git.document.store.TypedLink.DocumentLink;
 import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
+import de.cuioss.test.generator.Generators;
 import org.eclipse.jgit.lib.ObjectId;
 import org.jspecify.annotations.Nullable;
 
@@ -171,6 +174,11 @@ final class DocumentFixtures {
         return definition("note", "notes", NOTE_WORKFLOW, NOTE_DEADLINES);
     }
 
+    /** The kind {@code risk}: a numbered kind, whose documents share one branch. */
+    static DocumentDefinition risks() {
+        return definition("risk", "risks", NOTE_WORKFLOW, NOTE_DEADLINES, new Numbering("R-", 3));
+    }
+
     static DocumentDefinition memos() {
         return definition("memo", "memos", MEMO_WORKFLOW, null);
     }
@@ -219,8 +227,13 @@ final class DocumentFixtures {
      * @param stages the stages and deadlines of the kind, or {@code null} for none
      */
     private static DocumentDefinition definition(String id, String collection, String unit, @Nullable String stages) {
+        return definition(id, collection, unit, stages, null);
+    }
+
+    private static DocumentDefinition definition(String id, String collection, String unit, @Nullable String stages,
+            @Nullable Numbering numbering) {
         var kind = new Kind(id, "register", collection, "schemas/item.schema.json", "templates/item.adoc.tpl",
-                "workflows/item.cwf", null);
+                "workflows/item.cwf", numbering);
         var schema = FormSchema.parse("schemas/item.schema.json", bytes(SCHEMA));
         var units = DocumentUnits.parse("workflows/item.cwf", bytes(UNIT_HEAD + unit));
         var staged = stages == null ? null : StageSet.parse("workflows/item-stages.yaml", bytes(stages));
@@ -238,7 +251,8 @@ final class DocumentFixtures {
 
     static DocumentKey key(DocumentDefinition definition) {
         var collection = DocumentIndex.contributors(List.of(definition)).keySet().iterator().next();
-        return new DocumentKey(collection, Ulid.next());
+        return new DocumentKey(collection, collection.kind() == DocumentCollection.Kind.NUMBERED
+                ? "R-%03d".formatted(Generators.integers(1, 999).next()) : Ulid.next());
     }
 
     static DocumentLink link(DocumentDefinition definition, DocumentKey key) {
@@ -264,17 +278,28 @@ final class DocumentFixtures {
         return bytes("unit: default@1\nstate: " + state + "\n");
     }
 
-    /** One document on its working branch of a remote, saved version by version. */
+    /** One document on a branch of a remote, by default the one its kind is saved to, saved version by version. */
     static final class Versions {
 
         private final LocalRemote remote;
         private final DocumentKey key;
+        private final String branch;
         private ObjectId tip;
         private byte @Nullable [] status;
 
         Versions(LocalRemote remote, DocumentDefinition definition) {
+            this(remote, DocumentFixtures.key(definition), null);
+        }
+
+        private Versions(LocalRemote remote, DocumentKey key, @Nullable String branch) {
             this.remote = remote;
-            this.key = DocumentFixtures.key(definition);
+            this.key = key;
+            this.branch = branch == null ? StoreReferences.target(key) : branch;
+        }
+
+        /** A document on {@code main} without a working branch, as a finalize leaves it. */
+        static Versions onMain(LocalRemote remote, DocumentDefinition definition) {
+            return new Versions(remote, DocumentFixtures.key(definition), StoreReferences.MAIN);
         }
 
         DocumentKey key() {
@@ -310,8 +335,8 @@ final class DocumentFixtures {
             if (status != null) {
                 files.put(directory + "gdr/status.yaml", status);
             }
-            tip = tip == null ? commit(remote.repository(), StoreReferences.target(key), files, at)
-                    : commit(remote.repository(), StoreReferences.target(key), files, at, tip);
+            tip = tip == null ? commit(remote.repository(), branch, files, at)
+                    : commit(remote.repository(), branch, files, at, tip);
             return this;
         }
     }

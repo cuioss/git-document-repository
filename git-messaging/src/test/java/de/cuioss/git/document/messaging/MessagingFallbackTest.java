@@ -140,6 +140,25 @@ class MessagingFallbackTest {
     }
 
     @Test
+    @DisplayName("GDR-MSG-6: a fallback landing on a channel whose delivery failed is dropped, the recipient not reached")
+    void fallbackOntoFailedChannelIsDropped() {
+        var failure = ChannelResult.failed("server: refused the message");
+        mail = channel("mail", failure);
+        String recipient = persons.member(contact(CommunicationType.EMAIL, address()));
+
+        var reports = send(messaging(null), recipient, TEAMS, CommunicationType.EMAIL);
+
+        assertAll("the report of the used type tells that nothing was delivered",
+                () -> assertEquals(List.of(
+                        new DeliveryReport(recipient, TEAMS, MessagingOutcome.DROPPED, CommunicationType.EMAIL,
+                                Dispatch.DROPPED_FALLBACK),
+                        new DeliveryReport(recipient, CommunicationType.EMAIL, MessagingOutcome.FAILED,
+                                CommunicationType.EMAIL, failure.detail())), reports),
+                () -> assertEquals(1, mail.deliveries().size(), "the channel is called once"),
+                () -> assertEquals(List.of(), inbox.deliveries(), "no delivery over another channel"));
+    }
+
+    @Test
     @DisplayName("GDR-MSG-6: a fallback landing on a channel an earlier fallback reached is dropped and reported")
     void fallbackOntoChannelOfEarlierFallbackIsDropped() {
         String recipient = persons.member();
