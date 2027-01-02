@@ -114,8 +114,8 @@ final class UnchangedSave {
     /**
      * Saves the transition of a call that found no draft of its caller from the step alone: the save fetches and
      * applies the step to the tip of every attempt, so the checks of the step see what another call pushed meanwhile,
-     * and it returns the tip when the tip holds what the step writes. An expected blob id that is no full object id
-     * ends the call first, as the save of a draft does ({@link ExpectedDocument#malformed}).
+     * and it returns the tip when the tip holds what the step writes. An expected path that is no path of a repository and an
+     * expected blob id that is no full object id end the call first, as the save of a draft does ({@link ExpectedDocument#malformed}).
      *
      * @param call    the transition
      * @param receipt the receipt of the call, into which what the save recorded is carried over

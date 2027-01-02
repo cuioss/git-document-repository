@@ -844,7 +844,7 @@ class FinalizeVersionTest {
                 var commit = ObjectId.fromString(version.commitId());
                 assertAll(
                         () -> assertEquals(new SaveResult.NotSaved(StoreOutcome.MALFORMED,
-                                ExplicitSave.FINALIZE_SUBJECT), refused, "the save is refused"),
+                                IdentityTrailers.MESSAGE_RESERVED), refused, "the save is refused"),
                         () -> assertEquals(StoreReferences.version(key, 1), version.reference(), "v1"),
                         () -> assertEquals(List.of(forked.main(), forked.working()),
                                 parents(remote.repository(), commit), "a version commit merged onto main"),

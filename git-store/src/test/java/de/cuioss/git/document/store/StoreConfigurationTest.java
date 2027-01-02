@@ -216,6 +216,82 @@ class StoreConfigurationTest {
     }
 
     @Nested
+    @DisplayName("Unknown keys of the sections of git-store")
+    class UnknownKeys {
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"signing.allowed-signer", "commit.required-trailer", "anchor.providr",
+                "store.binaries.maxsize", "save.max-attempt", "drafts.expires", "fetch.intervall",
+                "anchor.signed.allowed-signer", "store.binary", "signing.Key"})
+        @DisplayName("a misspelled key is malformed and named, never its value")
+        void misspelledKey(String key) {
+            var tree = minimal();
+            var value = word();
+            put(tree, key, value);
+
+            var result = StoreConfiguration.from(tree, HTTPS);
+
+            assertMalformed(key + " is unknown", result);
+            assertNoneCarried(result, value);
+        }
+
+        @Test
+        @DisplayName("a misspelled required key is named as unknown, not as missing")
+        void misspelledRequiredKey() {
+            var tree = minimal();
+            remove(tree, "save.max-attempts");
+            put(tree, "save.max-attemps", count());
+
+            assertMalformed("save.max-attemps is unknown", StoreConfiguration.from(tree, HTTPS));
+        }
+
+        @Test
+        @DisplayName("a misspelled key of a repository is named with the position of its entry")
+        void misspelledRepositoryKey() {
+            var tree = minimal();
+            var section = repositorySection(alias());
+            section.put("retension", "P1Y");
+            put(tree, "repositories", List.of(repositorySection("a" + alias()), section));
+
+            assertMalformed("repositories[1].retension is unknown", StoreConfiguration.from(tree, HTTPS));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"signing.allowed-signers", "anchor.provider", "store.binaries.max-size"})
+        @DisplayName("a key written in one piece at the root, which no section reads, is malformed")
+        void dottedKeyAtTheRoot(String key) {
+            var tree = minimal();
+            tree.put(key, word());
+
+            assertMalformed(key + " is unknown", StoreConfiguration.from(tree, HTTPS));
+        }
+
+        @Test
+        @DisplayName("a key that is no text is malformed")
+        void keyThatIsNoText() {
+            var tree = minimal();
+            tree.put("commit", Map.of(5, true));
+
+            assertMalformed("commit.5 is unknown", StoreConfiguration.from(tree, HTTPS));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"commit", "store.binaries", "anchor.signed"})
+        @DisplayName("a section that is no map is malformed")
+        void sectionThatIsNoMap(String section) {
+            var tree = minimal();
+            put(tree, section, word());
+
+            var result = StoreConfiguration.from(tree, HTTPS);
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.MALFORMED, result.outcome()),
+                    () -> assertTrue(Objects.requireNonNull(result.detail()).startsWith(section + "."),
+                            () -> "a key of the section: " + result.detail()));
+        }
+    }
+
+    @Nested
     @DisplayName("Accepted trees")
     class Accepted {
 
@@ -305,23 +381,20 @@ class StoreConfigurationTest {
         }
 
         @Test
-        @DisplayName("keys outside the configuration of git-store are ignored")
-        void unknownKeysIgnored() {
+        @DisplayName("keys of the sections of other modules and of the application are ignored")
+        void keysOfOtherSectionsIgnored() {
             var tree = minimal();
-            var expected = configuration(StoreConfiguration.from(minimal(), HTTPS));
+            var expected = configuration(StoreConfiguration.from(tree, HTTPS));
             put(tree, word(), word());
             put(tree, word() + "." + word(), count());
-            put(tree, "save." + word(), word());
-            put(tree, "anchor.signed." + word(), List.of(word()));
-            var section = repositorySection(alias());
-            section.put(word(), word());
-            put(tree, "repositories", List.of(section));
+            put(tree, "timestamp.url", word());
+            put(tree, "directory." + word(), word());
+            put(tree, "directory.persons." + word(), List.of(word()));
 
             var configuration = configuration(StoreConfiguration.from(tree, HTTPS));
 
             assertAll(
-                    () -> assertEquals(1, configuration.repositories().repositories().size(),
-                            "the repository is read"),
+                    () -> assertEquals(expected.save(), configuration.save(), "save unchanged"),
                     () -> assertEquals(expected.signing(), configuration.signing(), "signing unchanged"),
                     () -> assertEquals(expected.anchor(), configuration.anchor(), "anchor unchanged"),
                     () -> assertEquals(expected.directory(), configuration.directory(), "directory unchanged"),

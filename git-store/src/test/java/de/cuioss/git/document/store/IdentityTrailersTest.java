@@ -40,7 +40,6 @@ import java.util.Objects;
 import java.util.stream.Stream;
 
 
-import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.core.JGitRepositoryOperations;
 import de.cuioss.git.document.core.RemotePolicy;
 import de.cuioss.git.document.store.DocumentCollection.Kind;
@@ -48,15 +47,8 @@ import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.generator.Generators;
 import de.cuioss.test.generator.junit.EnableGeneratorController;
-import org.eclipse.jgit.lib.CommitBuilder;
-import org.eclipse.jgit.lib.Constants;
-import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
-import org.eclipse.jgit.lib.ObjectInserter;
-import org.eclipse.jgit.lib.PersonIdent;
-import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.lib.TreeFormatter;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
@@ -376,6 +368,55 @@ class IdentityTrailersTest {
     @DisplayName("Reading an attestation")
     class Reading {
 
+        @ParameterizedTest(name = "U+{0}")
+        @ValueSource(ints = {0x00, 0x08, 0x0B, 0x0C, 0x1B, 0x7F, 0x85, 0x9B})
+        @DisplayName("GDR-STORE-13: a message with a control character is MALFORMED without naming it")
+        void controlCharacter(int character) {
+            assertEquals(StoreResult.of(StoreOutcome.MALFORMED, "message: a control character"),
+                    IdentityTrailers.checkMessage(word() + Character.toString(character) + word()));
+        }
+
+        @ParameterizedTest(name = "[{0}]")
+        @ValueSource(strings = {"# ", "; ", "// ", "#", " ", "text "})
+        @DisplayName("GDR-STORE-13: a scissors line behind any comment text is MALFORMED")
+        void scissorsLine(String comment) {
+            var line = comment + "------------------------ >8 ------------------------";
+            var refused = StoreResult.of(StoreOutcome.MALFORMED, "message: a scissors line");
+
+            assertAll(
+                    () -> assertEquals(refused, IdentityTrailers.checkMessage(line), "the only line"),
+                    () -> assertEquals(refused, IdentityTrailers.checkMessage(word() + "\r\n" + line + "\r\n"),
+                            "after CR LF"),
+                    () -> assertEquals(refused, IdentityTrailers.checkMessage(line + word()), "with a text behind it"));
+        }
+
+        @ParameterizedTest(name = "[{0}]")
+        @ValueSource(strings = {"Actor: x", "ACTOR:x", "actor :x", "Actor \t : x", "Actor:", "Identity-Verification: performed",
+                "Transition: x", "stage: x", "Source-Commit: x"})
+        @DisplayName("GDR-STORE-13: a line in the form of a reserved trailer is MALFORMED, as Git reads the form")
+        void reservedTrailerLine(String line) {
+            var refused = StoreResult.of(StoreOutcome.MALFORMED,
+                    "message: a line has the form of a reserved trailer");
+
+            assertAll(
+                    () -> assertEquals(refused, IdentityTrailers.checkMessage(line), "the only line"),
+                    () -> assertEquals(refused, IdentityTrailers.checkMessage(word() + "\r" + line), "after CR"),
+                    () -> assertEquals(refused, IdentityTrailers.checkMessage(word() + "\n\n" + line + "\n" + word()),
+                            "inside"),
+                    () -> assertEquals(refused, IdentityTrailers.checkMessage(word() + "\u2028" + line),
+                            "after a line separator"));
+        }
+
+        @ParameterizedTest(name = "[{0}]")
+        @ValueSource(strings = {"Reviewed: x", "The Actor: x", "Actors: x", "Actor", "Actor x: y", " Actor: x",
+                "# a comment", "a\ttab", "-- >8 --", ": Actor"})
+        @DisplayName("GDR-STORE-13: an ordinary line is accepted")
+        void ordinaryLine(String line) {
+            var message = word() + "\n\n" + line + "\n";
+
+            assertEquals(StoreResult.ok(message), IdentityTrailers.checkMessage(message));
+        }
+
         @Test
         @DisplayName("GDR-STORE-13: the trailers are read once and kept as the snapshot every attempt writes")
         void readsOnce() {
@@ -576,27 +617,6 @@ class IdentityTrailersTest {
             return value(StoreConfiguration.from(tree, RemotePolicy.localOnly()));
         }
 
-        private static ObjectId commit(Repository repository, String ref, String path) throws IOException {
-            try (ObjectInserter inserter = repository.newObjectInserter()) {
-                var tree = new TreeFormatter();
-                tree.append(path, FileMode.REGULAR_FILE,
-                        inserter.insert(Constants.OBJ_BLOB, word().getBytes(StandardCharsets.UTF_8)));
-                var commit = new CommitBuilder();
-                var ident = new PersonIdent(pseudonym(), "");
-                commit.setTreeId(inserter.insert(tree));
-                commit.setAuthor(ident);
-                commit.setCommitter(ident);
-                commit.setMessage(word());
-                var id = inserter.insert(commit);
-                inserter.flush();
-                RefUpdate update = repository.updateRef(ref);
-                update.setNewObjectId(id);
-                update.setForceUpdate(true);
-                assertEquals(RefUpdate.Result.NEW, update.update(), "the fixture reference is written");
-                return id;
-            }
-        }
-
         private static RevCommit parse(Repository repository, String id) throws IOException {
             try (RevWalk walk = new RevWalk(repository)) {
                 RevCommit commit = walk.parseCommit(ObjectId.fromString(id));
@@ -610,7 +630,8 @@ class IdentityTrailersTest {
         void trailersOnSaveAndFinalizeOnly(@Remote LocalRemote remote) throws Exception {
             var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
                     Ulid.next()));
-            commit(remote.repository(), StoreReferences.target(key), word());
+            BranchHoldTest.commit(remote.repository(), StoreReferences.target(key), null,
+                    Map.of(InputFixture.below(key, word()), word()));
             var author = new Author(pseudonym(), word() + "@" + word() + ".example");
             var trailers = trailers();
             var attestation = value(Attestation.of(trailers.toArray(Trailer[]::new)));
@@ -627,8 +648,7 @@ class IdentityTrailersTest {
             try (var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
                          new StoreProviders(TestKeys.ed25519().source(), persons, null),
                          new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(time(), ZoneOffset.UTC)))) {
-                var draftId = value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(word() + "x",
-                        word().getBytes(StandardCharsets.UTF_8))), draftMessage));
+                var draftId = value(writer.draft(caller, key, List.of(InputFixture.put(InputFixture.below(key, word() + "x"), word())), draftMessage));
                 var saved = assertInstanceOf(SaveResult.Saved.class,
                         writer.save(caller, attestation, key, Map.of(), saveMessage));
                 var version = value(writer.finalizeVersion(caller, attestation, key));
@@ -664,7 +684,8 @@ class IdentityTrailersTest {
         void operationOnSaveAndFinalize(@Remote LocalRemote remote) throws Exception {
             var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
                     Ulid.next()));
-            commit(remote.repository(), StoreReferences.target(key), word());
+            BranchHoldTest.commit(remote.repository(), StoreReferences.target(key), null,
+                    Map.of(InputFixture.below(key, word()), word()));
             var author = new Author(pseudonym(), null);
             var trailers = trailers();
             var operation = operation();
@@ -681,8 +702,7 @@ class IdentityTrailersTest {
             try (var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
                          new StoreProviders(TestKeys.ed25519().source(), persons, null),
                          new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(time(), ZoneOffset.UTC)))) {
-                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(word() + "x",
-                        word().getBytes(StandardCharsets.UTF_8))), word()));
+                value(writer.draft(caller, key, List.of(InputFixture.put(InputFixture.below(key, word() + "x"), word())), word()));
                 var tipBefore = remote.repository().resolve(StoreReferences.target(key));
                 var notSaved = writer.save(caller, refused, key, Map.of(), saveMessage);
                 var tipAfterRefusal = remote.repository().resolve(StoreReferences.target(key));
@@ -715,7 +735,8 @@ class IdentityTrailersTest {
         void evidenceOnSaveAndFinalize(@Remote LocalRemote remote) throws Exception {
             var key = value(DocumentKey.of(value(DocumentCollection.of("c" + word(), Kind.PER_DOCUMENT)),
                     Ulid.next()));
-            commit(remote.repository(), StoreReferences.target(key), word());
+            BranchHoldTest.commit(remote.repository(), StoreReferences.target(key), null,
+                    Map.of(InputFixture.below(key, word()), word()));
             var author = new Author(pseudonym(), null);
             var trailers = trailers();
             var attestation = Attestation.verified(value(Attestation.of(trailers.toArray(Trailer[]::new))));
@@ -730,8 +751,7 @@ class IdentityTrailersTest {
             try (var writer = value(StoreWriter.open(storeRepository, gitDir, user, configuration(), List.of(),
                          new StoreProviders(TestKeys.ed25519().source(), persons, null),
                          new JGitRepositoryOperations(RemotePolicy.localOnly()), Clock.fixed(time(), ZoneOffset.UTC)))) {
-                value(writer.draft(caller, key, List.of(new GitTreeEdit.Put(word() + "x",
-                        word().getBytes(StandardCharsets.UTF_8))), word()));
+                value(writer.draft(caller, key, List.of(InputFixture.put(InputFixture.below(key, word() + "x"), word())), word()));
                 var saved = assertInstanceOf(SaveResult.Saved.class,
                         writer.save(caller, attestation, key, Map.of(), saveMessage));
                 var version = value(writer.finalizeVersion(caller, attestation, key));

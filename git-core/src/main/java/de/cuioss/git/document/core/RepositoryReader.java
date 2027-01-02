@@ -2075,8 +2075,8 @@ public final class RepositoryReader {
 
     /**
      * The path rule of the class, which the commit of listed paths from a working tree shares: a repository-relative
-     * path with {@code /} separators that is not blank, neither starts nor ends with {@code /} and has no empty,
-     * {@code .} or {@code ..} segment. The rule reads the text only, never a repository or a file system.
+     * path with {@code /} separators that is not blank, holds no NUL, which ends a name in a Git tree, neither starts nor
+     * ends with {@code /} and has no empty, {@code .} or {@code ..} segment. The rule reads the text only, never a repository or a file system.
      *
      * @param path the path
      * @return whether the path keeps the rule
@@ -2088,7 +2088,7 @@ public final class RepositoryReader {
 
     /** The path rule of the reads, as {@link #isRepositoryPath(String)} states it. */
     private static boolean isValidPath(String path) {
-        if (path.isBlank() || path.startsWith("/") || path.endsWith("/")) {
+        if (path.isBlank() || path.indexOf('\0') >= 0 || path.startsWith("/") || path.endsWith("/")) {
             return false;
         }
         for (String segment : path.split("/", -1)) {

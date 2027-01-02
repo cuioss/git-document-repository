@@ -421,10 +421,9 @@ check against the directory's answer: it never names the author, so no draft, sa
 pseudonym, and the directory stays the one source of it (`StoreWriterDraftTest`, nested class `ExpectedPseudonym`). A
 caller without an expectation follows the directory on every write, as before.
 
-*Message.* `git interpret-trailers` reads a line that starts with `---` as the end of the message, so the trailers
-after it would not be read as trailers. A caller's message with such a line is `NotSaved`, `MALFORMED`, detail
-`message: a line starts with ---`, naming the rule, never the message, before anything is read or written. The message
-the store composes for a version commit is not checked (<<GDR-STORE-13>>).
+*Message.* A caller's message that could hide the trailers of the store from stock Git, or show others in their place,
+is `NotSaved`, `MALFORMED`, before anything is read or written. The detail names the rule, never the message. The rules
+are in <<GDR-STORE-13>>, _Message_. The message the store composes for a version commit is not checked.
 
 *Draft tip.* The save reads the draft tip once; every attempt re-applies that commit. A draft written during the save
 is kept for the next save, not applied with this save's expected blob ids and message.
@@ -642,7 +641,8 @@ a step that writes the files of the draft to another place deletes them there.
 |the directory answers another pseudonym than the caller expects (<<GDR-STORE-19>>) |`NotSaved`, passed-on `CONFLICT`,
 detail `identity: the pseudonym of the caller changed during the operation` |none
 |malformed attestation or one without a required trailer (<<GDR-STORE-13>>), invalid pseudonym, expected blob id
-that is no full object id, finalize subject as message, a message line that starts with `---` |`MALFORMED` |none
+that is no full object id, expected path that is no path of a repository, finalize subject as message, a message the
+rules of <<GDR-STORE-13>> refuse |`MALFORMED` |none
 |a gitlink among the draft's changed paths |`MALFORMED` |one
 |the target is held before a commit outside the paths of its key (<<GDR-STORE-26>>) |`NotSaved`, `REFUSED`, detail
 `<target>: held before <commit id>` |one
@@ -739,7 +739,8 @@ mode. The view writes no object; the step gets no `Repository`, no credential an
 The step returns the sealed `SaveStep.Outcome`:
 
 * `Edits`, a possibly empty list of `GitTreeEdit`, joined to the draft's edits; the only parent stays the tip. A step edit
-  replaces the draft's edit of the same path. All edits are checked again for the file-directory overlap of
+  replaces the draft's edit of the same path. An expected blob id at a path the step writes, moves to or moves from is
+  compared with the tip as one at a path of the draft (<<GDR-STORE-5>>). All edits are checked again for the file-directory overlap of
   <<GDR-STORE-5>>, against the tip with every edited path counting as changed, and between two puts. A step put that
   replaces a tip directory holding a file no edit names, or turns a file into a directory, ends the save as
   `Conflicting` naming the step's path. A step edit disjoint from the tip's files, such as a counter, stays valid.
@@ -853,8 +854,11 @@ writes no reference; the preceding fetch may have mirrored and pruned the local 
 Requirement: xref:../../doc/requirements/git-store.adoc#GDR-STORE-5[GDR-STORE-5].
 
 `expectedBlobIds` maps a repository-relative path to the full blob id the caller loaded. The zero id
-(`0000000000000000000000000000000000000000`) expects the path absent; an empty map checks nothing. Each changed draft
-path with an expected id is compared with its blob on the fetched base; a difference is a conflict (<<GDR-STORE-4>>).
+(`0000000000000000000000000000000000000000`) expects the path absent; an empty map checks nothing. Each path the save
+writes that has an expected id is compared with its blob on the fetched base; a difference is a conflict
+(<<GDR-STORE-4>>). The written paths are those the draft changed (`SaveTrees.conflicts`) and those of the edits,
+binaries and moves of the step (`SaveTrees.unexpected`). At any other path an expected id has no effect, but for the
+second rule below (`SaveInputTest`).
 
 After a lost answer the base holds a commit of the caller the caller never saw (<<GDR-STORE-3>>, _A repeat after a
 lost answer_). `SaveTrees.conflicts` then reads those commits too:
@@ -877,9 +881,18 @@ way the draft did not resolve:
 * a parent of the path is a file on the base the draft does not delete (the edit would make it a directory);
 * the path is a directory on the base holding a file the draft does not change (the edit would replace it).
 
-An addition below an existing directory is no overlap. An expected id that is no full object id is a malformed
-argument, not a missing object: `NotSaved`, `StoreOutcome.MALFORMED`, detail `expectedBlobIds: not a full object id`,
-naming neither value nor path. Nothing is fetched, written or pushed.
+An addition below an existing directory is no overlap. A draft or a step that deletes every file of a directory and
+puts a file at its path resolves the second overlap: the save writes the file in the place of the directory, in one
+draft or over two saves, and the finalize carries both onto `main` (`ReplacedDirectoryTest`). A directory at a path with
+the zero id is as expected, since the caller saw no file there; a file of it nobody deleted is the overlap above. The
+draft write with expected ids (<<GDR-STORE-27>>) takes it as absent only when the write itself puts the file and deletes files of the directory.
+
+Two malformed arguments end the save as `NotSaved`, `StoreOutcome.MALFORMED`, naming neither value nor path. Nothing is
+fetched, written or pushed:
+
+* an expected id that is no full object id, detail `expectedBlobIds: not a full object id`; it is no missing object;
+* an expected path that is no path of a repository (`RepositoryReader.isRepositoryPath`), such as `/risks/R-1.json`,
+  detail `expectedBlobIds: not a path of a repository`. No file has that path, so the id would be compared with nothing.
 
 [#GDR-STORE-6]
 == GDR-STORE-6: Finalizing a Version
@@ -944,6 +957,19 @@ working or collection branch and the document's versions once. A missing branch 
   one; carrying gitlinks is left to a change of `git-core`. A per-document finalize onto an absent `main` pushes the
   whole working-branch tree, so a tree walk that reads no blob checks all of it; nothing is written or pushed and no
   version is created.
+* *Names.* A path the finalize would put or delete whose bytes are not UTF-8 ends it as `MALFORMED`, detail
+  `entry: a name that is not UTF-8 cannot be finalized`, nothing written or pushed. JGit decodes such a name as
+  ISO-8859-1 and `git-core` writes names as UTF-8, so the version would hold the file under another name. The bytes of the
+  tree are compared with the encoded path.
+* *Paths outside the document.* A per-document finalize whose branch changes a path on `main` that does not belong to
+  the document (`DocumentPaths`) is `REFUSED`, detail `<branch>: <n> changed paths outside the document`, nothing
+  written or pushed (owner's decision of 2027-01-01). Without the rule, a commit pushed onto the working branch past the
+  application would reach the protected `main` with the next finalize, whichever file it changed. Only a path the merge
+  changes on `main` counts: a file of another document the branch holds as `main` does is no change. Onto an absent
+  `main` every path of the branch counts. To finalize the document, a commit takes the foreign changes back on the
+  branch. A gitlink or a name that is not UTF-8 is reported first. A numbered finalize copies the paths of its entry
+  only, so what else the shared branch changed stays there and refuses nothing (`FinalizedPathsTest`). The merge is
+  computed first, so objects no reference reaches may stay in the clone after a refusal; no commit is written.
 * *File modes.* Every put keeps the source mode (`GitTreeEdit.Mode`): an executable stays `100755`, a symbolic link
   `120000`, a mode change alone is an edit, every other file is regular.
 * *Copy by id.* Every put is a `GitTreeEdit.PutBlob` of the blob id the source tree holds. The finalize reads no file,
@@ -1133,8 +1159,9 @@ names such a branch, as that of a held one does, names it too.
 |the person directory does not resolve the caller (<<GDR-STORE-19>>) |the directory's non-success, such as `REFUSED`
 |the next version would exceed 999999999 |`REFUSED`
 |the working or collection branch or `main` is held (<<GDR-STORE-26>>) |`REFUSED`
+|the branch of a document changes a path outside it |`REFUSED`
 |malformed attestation or one without a required trailer (<<GDR-STORE-13>>), content without versions, invalid
-pseudonym, a gitlink among the paths |`MALFORMED`
+pseudonym, a gitlink or a name that is not UTF-8 among the paths |`MALFORMED`
 |signing key source refuses or is unreachable |`REFUSED`, `UNAVAILABLE`
 |missing working or collection branch |passed-on `NOT_FOUND`
 |conflicting merge, or entry paths `main` changed since the previous version |passed-on `CONFLICT`
@@ -2104,10 +2131,30 @@ version commit; `IdentityTrailersTest` of `git-store` and `OperationTrailerTest`
 the operation, and `AttestationTest` of `git-store` that an attestation carries none of the reserved keys.
 Version tags stay lightweight; the source commit is named in the version commit, not in a tag object.
 
-*Message.* A caller's save message with a line that starts with `---` is `MALFORMED`, detail
-`message: a line starts with ---`, before anything is written (<<GDR-STORE-3>>): `git interpret-trailers` reads such a
-line as the end of the message, so the block after it would not be read as trailers. The finalize message is composed
-by the store and not checked.
+[#_message_rules]
+*Message.* `IdentityTrailers.checkMessage` refuses a caller's save message as `MALFORMED` before anything is written
+(<<GDR-STORE-3>>). It looks for a control character in the whole message first, then goes line by line through the other
+rules in this order. Each detail names the rule, never the message:
+
+[cols="3,3,4"]
+|===
+|The message holds |Detail |Without the rule
+
+|a control character (`Character.isISOControl`) other than a line break and a tab |`message: a control character` |Git
+reads a message up to a NUL, so the trailers after it are missing
+|a line that starts with `---` |`message: a line starts with ---` |`git interpret-trailers` reads the line as the end of
+the message
+|the scissors line of Git, `+------------------------ >8 ------------------------+`, anywhere in a line, so behind
+whichever comment character |`message: a scissors line` |Git reads nothing from that line on
+|a line of the form `<key>:` with a reserved key, in any case, also after or before spaces and tabs
+|`message: a line has the form of a reserved trailer` |with the trailers of the store hidden, a forged `Actor` would be
+read in their place; with both read, two
+|===
+
+A line ends at CRLF, CR, LF, U+2028 or U+2029. A tab, a line that starts with `#` and an ordinary line `Name: value`
+pass, and stock Git reads the trailers of that commit (`SaveInputTest#stockGitReadsTheTrailers`). The rules follow git
+2.56.1 (`trailer.c`, `find_separator`; `wt-status.c`, `cut_line`). The finalize message is composed by the store and not
+checked.
 
 A save with a blank message gets the subject `Save <collection>/<id>`. The trailer block is therefore never the first
 paragraph, which Git would read as the subject, not as trailers. The finalize recovery of <<GDR-STORE-6>> compares only
@@ -2865,15 +2912,21 @@ when the key is omitted, or `MALFORMED` naming the key.
 * *Durations* (the table's four) are positive and at most 100 years (36 525 days); a longer one such as
   `P1000000000000D` is malformed,
   so no time plus a duration overflows an `Instant` and no interval the nanoseconds of a schedule.
-* *Unknown keys* are ignored, since modules above `git-store` share the tree (for example `timestamp.*` of
-  xref:../../git-timestamp/doc/design.adoc[`git-timestamp`]). An absent `repositories` is an empty registry.
+* *Unknown keys.* `StoreConfiguration` refuses a key it does not know, before it reads a value: in every section only
+  `git-store` reads (`save`, `drafts`, `fetch`, `signing`, `commit`, `anchor`, `store`), at every level of it, and in an
+  entry of `repositories`. A misspelled key would leave a protection off without a word, such as the hold of
+  <<GDR-STORE-26>> with `signing.allowed-signer`. A dotted key written as one key of the root, such as
+  `signing.allowed-signers`, is refused too. Every other section is ignored, since the modules above `git-store` share the
+  tree, such as `timestamp` of xref:../../git-timestamp/doc/design.adoc[`git-timestamp`] and the keys of an application.
+  `directory` is ignored but for the key of the table, because `git-directory` reads that section too. So a misspelled
+  name of a section is not found. An absent `repositories` is an empty registry.
 * *Equal keys.* The start refuses equal effective key sources (`anchor.signed.key-source`, absent meaning `file`,
   against `signing.key-source`) with equal `anchor.signed.key` and `signing.key`. This early string check is not
   authoritative: the comparison of the public keys (<<GDR-STORE-18>>) also catches spellings such as `/k` and `/./k`.
 
 The first refusal is returned and logged once as `GIT_STORE-100`: `MALFORMED` or the registry's passed-on
 `REFUSED_BY_POLICY`. The detail names the dotted key or alias, never the value: `<key> is missing`, `<key> is
-malformed` (a repository key as `repositories[<n>].<key>`), `commit.required-trailers has more than 32 distinct keys`
+malformed`, `<key> is unknown` (a repository key as `repositories[<n>].<key>`), `commit.required-trailers has more than 32 distinct keys`
 or `anchor.signed.key equals the commit-signing key`. The `toString()` of `Signing` and `Anchor.Signed` states only
 whether a key reference is set (xref:../../doc/requirements/general.adoc#GDR-NFR-3[GDR-NFR-3]).
 
@@ -4075,6 +4128,10 @@ and collects, and its report names the step `UPLOADS` as undone; a run that dele
   name below `StoreReferences.versions(key)` with another last segment, a further segment or a `..` segment. JGit
   8.0.0 `RefDirectory` reads a loose reference as a file below the git directory without refusing `..`. A prefix match
   let such a name reach another reference, such as another user's draft (`BinariesTest`).
+* A commit id is not checked: `open` takes no caller, so it cannot tell who may read the commit. It opens the file at
+  every commit the clone holds, the commit a held branch is held before (<<GDR-STORE-26>>), which the detail of a refusal
+  names, and the draft of another user included. An application must not take the id from a request unchecked; it
+  compares it with the ids it gave out itself, or opens the target branch or a version.
 * A path that belongs to no file of the document (`DocumentPaths`) is `MALFORMED`, detail
   `path: not a file of the document`.
 * A missing commit, reference or file, or an entry that is no regular or executable file, is the passed-on `NOT_FOUND`,

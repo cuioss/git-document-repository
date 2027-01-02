@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 
@@ -42,8 +43,10 @@ import org.jspecify.annotations.Nullable;
  * The typed configuration of the store: every key of the configuration of {@code git-store}, checked at start.
  * <p>
  * {@link #from(Map, RemotePolicy)} reads an already-parsed configuration tree: nested maps as a YAML or JSON parser
- * delivers them, keys nested by dot segment. Keys outside the configuration of {@code git-store} are ignored, because
- * the tree is shared with the modules above it. Every refusal is a {@link StoreResult}, never an exception.
+ * delivers them, keys nested by dot segment. A key of a section of {@code git-store} that it does not know is refused, so a
+ * misspelled key never leaves its default in place unseen. The sections of other modules and of the application are
+ * ignored, because the tree is shared with them, and so is the section {@code directory} beyond its key
+ * {@value #PERSONS_PROVIDER}. Every refusal is a {@link StoreResult}, never an exception.
  *
  * @param repositories the repository registry; empty when the key {@code repositories} is absent
  * @param save         the section {@code save}
@@ -62,7 +65,17 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
     private static final CuiLogger LOGGER = new CuiLogger(StoreConfiguration.class);
 
     private static final String REPOSITORIES_KEY = "repositories";
+    private static final String ALIAS_KEY = "alias";
+    private static final String REMOTE_KEY = "remote";
+    private static final String CONFIDENTIALITY_KEY = "confidentiality";
+    private static final String RETENTION_KEY = "retention";
+    private static final String PATH_KEY = "path";
     private static final String FROM_KEY = "from";
+
+    /** The keys of an entry of {@code repositories}. */
+    private static final Set<String> REPOSITORY_KEYS = Set.of(ALIAS_KEY, REMOTE_KEY, CONFIDENTIALITY_KEY,
+            RETENTION_KEY, PATH_KEY, FROM_KEY);
+
     private static final String SAVE_MAX_ATTEMPTS = "save.max-attempts";
     private static final String COMMIT_EMAIL = "commit.email";
     private static final String COMMIT_REQUIRED_TRAILERS = "commit.required-trailers";
@@ -88,6 +101,16 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
     private static final String SIGNED_MAX_CLOCK_SKEW = "anchor.signed.max-clock-skew";
     static final String PERSONS_PROVIDER = "directory.persons.provider";
     static final String BINARIES_MAX_SIZE = "store.binaries.max-size";
+
+    /**
+     * Every key of the sections that belong to {@code git-store} alone. The section {@code directory} is not among
+     * them: {@code git-directory} and {@code git-messaging-inbox} read keys of it.
+     */
+    private static final Set<String> KNOWN_KEYS = Set.of(REPOSITORIES_KEY, SAVE_MAX_ATTEMPTS, DRAFTS_EXPIRY,
+            FETCH_INTERVAL, COMMIT_EMAIL, COMMIT_REQUIRED_TRAILERS, SIGNING_KEY_SOURCE, SIGNING_KEY,
+            SIGNING_ALLOWED_SIGNERS, ANCHOR_PROVIDER, ANCHOR_VERSIONS, ANCHOR_CHECKPOINT_INTERVAL,
+            ANCHOR_RETRY_INTERVAL, SIGNED_KEY_SOURCE, SIGNED_KEY, SIGNED_ALLOWED_SIGNERS, SIGNED_MAX_CLOCK_SKEW,
+            BINARIES_MAX_SIZE);
 
     /**
      * Checks that every section is present.
@@ -131,7 +154,10 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
      * case, are malformed with the detail {@code commit.required-trailers has more than 32 distinct keys}, because no
      * attestation carries more than 32 trailers), and {@code store.binaries.max-size} (a positive integer of bytes,
      * default {@value Binaries#DEFAULT_MAX_SIZE}, see {@link Binaries}); only an omitted key takes its default, a key
-     * supplied with a {@code null} value is malformed. A
+     * supplied with a {@code null} value is malformed. An unknown key in one of the sections {@code save},
+     * {@code drafts}, {@code fetch}, {@code commit}, {@code signing}, {@code anchor} and {@code store}, or in an entry
+     * of {@code repositories}, is refused before any value of them is read, with the detail
+     * {@code <dotted key> is unknown}; a key of another section is ignored, a misspelled name of a section among them. A
      * missing required key, a malformed value (among them an {@code anchor.provider} outside {@code [a-z0-9-]+}, the
      * alphabet of a repository alias), a refused repository of the registry and an anchor key
      * equal to the commit-signing key are refused: {@link StoreOutcome#MALFORMED}, or the passed-on
@@ -159,6 +185,10 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
     }
 
     private static StoreResult<StoreConfiguration> read(ConfigurationTree tree, RemotePolicy policy) {
+        Optional<StoreResult<StoreConfiguration>> unknown = tree.unknownKey(KNOWN_KEYS, true);
+        if (unknown.isPresent()) {
+            return unknown.get();
+        }
         var save = readSave(tree);
         if (!save.isOk()) {
             return retype(save);
@@ -443,23 +473,27 @@ Signing signing, Anchor anchor, Directory directory, Commit commit, Binaries bin
     }
 
     private static StoreResult<StoreRepository> readRepository(ConfigurationTree section) {
-        var alias = required(section, "alias");
+        Optional<StoreResult<StoreRepository>> unknown = section.unknownKey(REPOSITORY_KEYS, false);
+        if (unknown.isPresent()) {
+            return unknown.get();
+        }
+        var alias = required(section, ALIAS_KEY);
         if (!alias.isOk()) {
             return retype(alias);
         }
-        var remote = required(section, "remote");
+        var remote = required(section, REMOTE_KEY);
         if (!remote.isOk()) {
             return retype(remote);
         }
-        var confidentiality = required(section, "confidentiality");
+        var confidentiality = required(section, CONFIDENTIALITY_KEY);
         if (!confidentiality.isOk()) {
             return retype(confidentiality);
         }
-        var retention = section.period("retention");
+        var retention = section.period(RETENTION_KEY);
         if (!retention.isOk()) {
             return retype(retention);
         }
-        var path = section.text("path");
+        var path = section.text(PATH_KEY);
         if (!path.isOk()) {
             return retype(path);
         }
