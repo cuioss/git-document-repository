@@ -282,6 +282,7 @@ public final class DocumentTransitions {
     private static final String CALLER_ARGUMENT = "caller";
 
     private final TransitionRunner runner;
+    private final TransitionQueries queries;
 
     /**
      * Creates the transitions of a kind whose workflow declares no right.
@@ -367,6 +368,7 @@ public final class DocumentTransitions {
             rollover.requireWriter(writer);
         }
         this.runner = new TransitionRunner(writer, repository, definition, links, persons, verifier, access);
+        this.queries = runner.queries();
     }
 
     /**
@@ -674,7 +676,7 @@ public final class DocumentTransitions {
     public FormsResult<PossibleTransitions> possible(Caller caller, DocumentKey key) {
         Objects.requireNonNull(caller, CALLER_ARGUMENT);
         Objects.requireNonNull(key, "key");
-        return runner.possible(caller, key);
+        return queries.possible(caller, key);
     }
 
     /**
@@ -691,7 +693,7 @@ public final class DocumentTransitions {
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
     public FormsResult<DocumentRevision> revision(DocumentKey key) {
-        return runner.revision(Objects.requireNonNull(key, "key"));
+        return queries.revision(Objects.requireNonNull(key, "key"));
     }
 
     /**
@@ -708,7 +710,7 @@ public final class DocumentTransitions {
      * @throws IllegalArgumentException if the key is not of the collection of the kind
      */
     public FormsResult<List<ReviewRecord>> reviews(DocumentKey key) {
-        return runner.reviews(Objects.requireNonNull(key, "key"));
+        return queries.reviews(Objects.requireNonNull(key, "key"));
     }
 
     private Result operate(Caller caller, Attestation attestation, DocumentKey key, String stage, Change change,

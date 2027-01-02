@@ -68,6 +68,9 @@ import org.jspecify.annotations.Nullable;
  */
 final class CloneReader {
 
+    /** What is read, in the message of a failed read. */
+    private static final String COMMIT = "commit";
+
     /** The reader of the changes between two commits, stateless. */
     private static final RepositoryReader READER = new RepositoryReader();
 
@@ -340,7 +343,7 @@ final class CloneReader {
                 commitsRead++;
                 RevCommit commit = next.get();
                 if (changes(walk, commit, directory)) {
-                    List<String> actors = RepositoryReader.read(commit, "commit",
+                    List<String> actors = RepositoryReader.read(commit, COMMIT,
                             () -> List.copyOf(commit.getFooterLines(VersionHistory.ACTOR)));
                     List<Map<String, String>> before = Arrays.stream(commit.getParents())
                             .map(parent -> savedCommit(parent.name()).blobIds(directory)).toList();
@@ -364,9 +367,9 @@ final class CloneReader {
         List<String> parents = Arrays.stream(commit.getParents()).map(RevCommit::name).toList();
         boolean changed = changes(walk, commit, directory) && changesContent(commit.name(), parents, directory, listed);
         // JGit 8.0.0 RevCommit.getFooterLines reads the message the walk retained with the commit
-        List<String> actors = changed ? RepositoryReader.read(commit, "commit",
+        List<String> actors = changed ? RepositoryReader.read(commit, COMMIT,
                 () -> List.copyOf(commit.getFooterLines(VersionHistory.ACTOR))) : List.of();
-        List<String> transitions = changed ? RepositoryReader.read(commit, "commit",
+        List<String> transitions = changed ? RepositoryReader.read(commit, COMMIT,
                 () -> List.copyOf(commit.getFooterLines(Attestation.TRANSITION))) : List.of();
         return new Walked(commit.name(), parents, commit.getCommitTime(), changed, actors, transitions);
     }
@@ -556,21 +559,6 @@ final class CloneReader {
         try (RevWalk walk = RepositoryReader.walk(repository)) {
             RevCommit commit = RepositoryReader.parseCommit(walk, id);
             return commit.getParentCount() == 0 ? Optional.empty() : Optional.of(commit.getParent(0).name());
-        } catch (IOException e) {
-            throw new ReadFailure(e);
-        }
-    }
-
-    /** The full ids of the parents of a commit, in their order; empty for a root commit. */
-    private List<String> parents(String commitId) {
-        ObjectId id = ObjectId.fromString(commitId);
-        commitsRead++;
-        try (RevWalk walk = RepositoryReader.walk(repository)) {
-            List<String> parents = new ArrayList<>();
-            for (RevCommit parent : RepositoryReader.parseCommit(walk, id).getParents()) {
-                parents.add(parent.name());
-            }
-            return List.copyOf(parents);
         } catch (IOException e) {
             throw new ReadFailure(e);
         }

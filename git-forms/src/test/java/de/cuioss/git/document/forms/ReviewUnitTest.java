@@ -135,8 +135,13 @@ class ReviewUnitTest {
                 Arguments.of("two rights of one act", REVIEWED.replace(CALL,
                                 "    review-right approve a\n    review-right approve b\n" + CALL), "review-right approve b",
                         "document.clause-once"),
-                Arguments.of("a reopening by another transition", REVIEWED.replace("state approved\n    finalized\n"
-                                + "    link next save", "state approved\n    finalized\n    link next revise"),
+                Arguments.of("a reopening by another transition", REVIEWED.replace("""
+                                state approved
+                                    finalized
+                                    link next save""", """
+                                state approved
+                                    finalized
+                                    link next revise"""),
                         "link next revise", "document.save"),
                 Arguments.of("a reopening of a state that is not finalized", REVIEWED.replace(submit, """
                             link next back [noop] ()
@@ -151,10 +156,17 @@ class ReviewUnitTest {
                                 do doc.perform
                                     performed -> draft
                         """, ""), "link next save", "document.save"),
-                Arguments.of("a save beside the reopening that stays finalized", IntegrityFixtures.REOPENING.replace(
-                        "    finalized\n    link next save", "    finalized\n    link next keep [noop] ()\n"
-                        + "        mechanism save\n        do doc.perform\n            performed -> approved\n"
-                        + "    link next save"), "link next keep", "document.save"),
+                Arguments.of("a save beside the reopening that stays finalized", IntegrityFixtures.REOPENING.replace("""
+                        state approved
+                            finalized
+                            link next save""", """
+                        state approved
+                            finalized
+                            link next keep [noop] ()
+                                mechanism save
+                                do doc.perform
+                                    performed -> approved
+                            link next save"""), "link next keep", "document.save"),
                 Arguments.of("a save that leaves its state without reopening", IntegrityFixtures.WORKFLOW.replace(
                         "link next revise", "link next save"), "link next save", "document.save"));
     }

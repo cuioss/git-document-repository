@@ -51,10 +51,8 @@ final class ContentRevision {
     /** The number of hexadecimal digits of a revision. */
     private static final int LENGTH = 64;
 
-    private final MessageDigest digest;
-
-    private ContentRevision(MessageDigest digest) {
-        this.digest = digest;
+    private ContentRevision() {
+        // static calls only
     }
 
     /**
@@ -75,36 +73,37 @@ final class ContentRevision {
      * @return the revision
      */
     static String of(ContentChange.Side side, ContentChange.Scope scope) {
-        var revision = new ContentRevision(sha256());
+        MessageDigest digest = sha256();
         ContentChange.Side content = side.withoutReserved(scope.directory());
         for (var file : new TreeMap<>(content.blobIds()).entrySet()) {
             String path = file.getKey();
             if (!path.equals(scope.output())) {
-                revision.file(content, scope, path, file.getValue());
+                file(digest, content, scope, path, file.getValue());
             }
         }
-        return HexFormat.of().formatHex(revision.digest.digest());
+        return HexFormat.of().formatHex(digest.digest());
     }
 
-    private void file(ContentChange.Side content, ContentChange.Scope scope, String path, String blobId) {
+    private static void file(MessageDigest digest, ContentChange.Side content, ContentChange.Scope scope,
+            String path, String blobId) {
         String name = path.substring(scope.directory().length() + 1);
         if (path.equals(scope.documentPath())) {
-            text(name);
-            dataOrBlob(data(content, path, Reserved.KIND_KEY), blobId);
+            text(digest, name);
+            dataOrBlob(digest, data(content, path, Reserved.KIND_KEY), blobId);
             return;
         }
         String mode = String.valueOf(content.modes().get(path));
         if (!scope.isStagePart(path)) {
-            text(name);
-            text(mode);
-            text(blobId);
+            text(digest, name);
+            text(digest, mode);
+            text(digest, blobId);
             return;
         }
         @Nullable Map<String, @Nullable Object> part = data(content, path, Stages.COMPLETION);
         if (part == null || !part.isEmpty() || content.modes().get(path) != GitTreeEdit.Mode.REGULAR_FILE) {
-            text(name);
-            text(mode);
-            dataOrBlob(part, blobId);
+            text(digest, name);
+            text(digest, mode);
+            dataOrBlob(digest, part, blobId);
         }
     }
 
@@ -114,48 +113,48 @@ final class ContentRevision {
         return ContentChange.data(read, libraryKey);
     }
 
-    private void dataOrBlob(@Nullable Map<String, @Nullable Object> data, String blobId) {
+    private static void dataOrBlob(MessageDigest digest, @Nullable Map<String, @Nullable Object> data, String blobId) {
         if (data == null) {
-            text("blob");
-            text(blobId);
+            text(digest, "blob");
+            text(digest, blobId);
         } else {
-            value(data);
+            value(digest, data);
         }
     }
 
     /** Writes a value of the data model with its type. */
-    private void value(@Nullable Object value) {
+    private static void value(MessageDigest digest, @Nullable Object value) {
         switch (value) {
-            case null -> text("null");
+            case null -> text(digest, "null");
             case Map<?, ?> mapping -> {
-                text("mapping");
-                length(mapping.size());
+                text(digest, "mapping");
+                length(digest, mapping.size());
                 Map<String, @Nullable Object> sorted = new TreeMap<>();
                 mapping.forEach((key, held) -> sorted.put((String) key, held));
                 sorted.forEach((key, held) -> {
-                    text(key);
-                    value(held);
+                    text(digest, key);
+                    value(digest, held);
                 });
             }
             case List<?> list -> {
-                text("list");
-                length(list.size());
-                list.forEach(this::value);
+                text(digest, "list");
+                length(digest, list.size());
+                list.forEach(held -> value(digest, held));
             }
             default -> {
-                text(value.getClass().getSimpleName());
-                text(value.toString());
+                text(digest, value.getClass().getSimpleName());
+                text(digest, value.toString());
             }
         }
     }
 
-    private void text(String text) {
+    private static void text(MessageDigest digest, String text) {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-        length(bytes.length);
+        length(digest, bytes.length);
         digest.update(bytes);
     }
 
-    private void length(int length) {
+    private static void length(MessageDigest digest, int length) {
         digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(length).flip());
     }
 

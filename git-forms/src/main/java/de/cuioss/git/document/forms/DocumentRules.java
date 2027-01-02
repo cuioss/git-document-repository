@@ -360,17 +360,20 @@ final class DocumentRules {
             for (Act act : acts(state)) {
                 if (isReopening(act)) {
                     reopening(states, state, act, found);
-                } else if (DocumentUnits.SAVE_ID.equals(act.id())) {
-                    String target = target(act, state);
-                    if (!target.equals(state.id()) || mechanism(act, isFinalized(states, target)) != Mechanism.SAVE) {
-                        found.at(act.location(), "The transition save stays in its state on the mechanism save");
-                    }
+                } else if (DocumentUnits.SAVE_ID.equals(act.id()) && !staysOnSave(states, state, act)) {
+                    found.at(act.location(), "The transition save stays in its state on the mechanism save");
                 }
                 if (DocumentUnits.SAVE_ID.equals(act.id()) && stepUp(act, Mechanism.SAVE)) {
                     found.at(act.location(), "The transition save requires no identity verification");
                 }
             }
         }
+    }
+
+    /** Whether a transition stays in its state on the mechanism {@code save}. */
+    private static boolean staysOnSave(Map<String, State> states, State state, Act act) {
+        String target = target(act, state);
+        return target.equals(state.id()) && mechanism(act, isFinalized(states, target)) == Mechanism.SAVE;
     }
 
     /** Holds a transition that reopens a document against the rule, and the other saves of the state it leaves. */

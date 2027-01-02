@@ -217,8 +217,12 @@ class DocumentStatusTest {
                     Arguments.of("two open calls", "unit: default@1\nstate: asked\ncalls:\n"
                             + "  - { unit: a@1, entry: e, state: s, args: {} }\n".repeat(2),
                             STATUS + ": calls: not the open calls of a document"),
-                    Arguments.of("a call without its entry", "unit: default@1\nstate: asked\ncalls:\n"
-                            + "  - { unit: a@1, state: s, args: {} }\n",
+                    Arguments.of("a call without its entry", """
+                            unit: default@1
+                            state: asked
+                            calls:
+                              - { unit: a@1, state: s, args: {} }
+                            """,
                             STATUS + ": calls: not the open calls of a document"),
                     Arguments.of("an argument that is no number", "unit: default@1\nstate: asked\ncalls:\n"
                             + "  - { unit: a@1, entry: e, state: s, args: { approvals: " + MARKER + " } }\n",

@@ -410,12 +410,10 @@ final class TransitionSave {
             saved = performed.commitId();
         } else if (!step.wrote(commitId)) {
             Optional<String> published = step.published();
-            if (published.isPresent()) {
-                // a repeat that wrote nothing: the commit of the former save is the caller's, the tip may be another's
-                // the receipt holds that commit already
-                if (call.transition().mechanism() != Mechanism.FINALIZE) {
-                    saved = published.get();
-                }
+            // a repeat that wrote nothing: the commit of the former save is the caller's, the tip may be another's, and
+            // the receipt holds that commit already
+            if (published.isPresent() && call.transition().mechanism() != Mechanism.FINALIZE) {
+                saved = published.get();
             }
         }
         @Nullable DocumentKey allocated = step.allocated()

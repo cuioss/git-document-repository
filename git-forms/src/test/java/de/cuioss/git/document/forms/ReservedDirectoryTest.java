@@ -102,7 +102,6 @@ class ReservedDirectoryTest {
     private static final String NOTE = "note";
     private static final String SUBMIT = "submit";
     private static final String APPROVE = "approve";
-    private static final String RELEASE = "release";
     private static final String TRIAGE = "triage";
     private static final String FILE_NAME = "offer.txt";
     private static final String MEDIA_TYPE = "text/plain";
