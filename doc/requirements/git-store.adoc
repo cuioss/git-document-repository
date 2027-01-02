@@ -73,6 +73,8 @@ Design: xref:../../git-store/doc/design.adoc#GDR-STORE-2[GDR-STORE-2].
   must leave the draft as it is, so the next save never takes back what was published.
 * A draft or a step that deletes every file below a directory and puts a file at its path must be saved as the file in
   place of the directory. A put at a directory that keeps a file nobody deleted must be a conflict.
+* A draft write with a put that would drop a file the write does not delete must be a conflict, for the first commit of a
+  draft, every later one and one that takes staged changes back. Nothing must be written, and no path named.
 * A message that could hide the trailers of the store from stock Git, or show other ones in their place, must be refused
   before anything is written (<<GDR-STORE-13>>).
 * The result must report one of: saved, conflict, malformed, refused, unavailable, not found, failed, rejected,

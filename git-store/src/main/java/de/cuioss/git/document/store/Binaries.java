@@ -74,7 +74,8 @@ public final class Binaries {
      * @param edits    the edits, applied onto the draft's current tree
      * @param binaries the upload per path, possibly none; a path both name is refused by the commit writer
      * @param message  the commit message
-     * @return the results of {@link StoreWriter#draft(Caller, DocumentKey, List, String)}, and
+     * @return the results of {@link StoreWriter#draft(Caller, DocumentKey, List, String)}, a binary that would drop a
+     *         file the edits do not delete refused as a put is, and
      *         {@link StoreOutcome#MALFORMED} with nothing written for a handle another writer issued (detail
      *         {@code binaries: not an upload of this writer}), one another running draft or save holds (detail
      *         {@code binaries: the upload is used by another call}) or one whose upload a draft or save consumed or the

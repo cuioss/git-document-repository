@@ -292,6 +292,14 @@ checked it |*never*
   `expectedBlobIds: a file changed since it was read`, nothing written and every upload kept for the next call
   (`ExpectedDraftTest`). A caller that rewrites a whole file from what it read, one key of a data file for example,
   uses it and reads again on the conflict, so it never replaces a draft write it has not seen.
+* A draft write drops no file unseen. A put at the path of a directory that holds a file the same write does not delete,
+  and a put below such a file, end the write as the passed-on `CONFLICT` with the detail
+  `edits: a put replaces a file the write does not delete`, which names no path. Nothing is written, and the draft stays
+  at its commit, or does not come into being. It holds for the first commit of a draft, compared with its parent, for
+  every later one, compared inside the compare-and-swap with the tree the commit is written onto, and for
+  `StoreWriter.restoreDraft`; with and without expected blob ids, for a put and for a binary
+  (`DroppedFileDraftTest`). It is the overlap rule of the save (<<GDR-STORE-5>>, `SaveTrees.dropsFile`), which cannot
+  tell a file the draft dropped from one its user deleted.
 * `StoreWriter.discardDraft(caller, key)` deletes the draft the user holds for a document and what its saves recorded
   about it (`refs/applied/...`, `refs/applying/...`), each by compare-and-delete under the draft lock, so it waits for a running save of that draft;
   without a draft it answers `OK`, and a draft write that moves the draft meanwhile ends it as the passed-on
@@ -424,6 +432,11 @@ caller without an expectation follows the directory on every write, as before.
 *Message.* A caller's message that could hide the trailers of the store from stock Git, or show others in their place,
 is `NotSaved`, `MALFORMED`, before anything is read or written. The detail names the rule, never the message. The rules
 are in <<GDR-STORE-13>>, _Message_. The message the store composes for a version commit is not checked.
+
+*A file in the place of a directory.* A draft that deletes every file below a directory and puts a file at its path is
+saved as the file in the place of the directory. A put that leaves a file of the directory is refused by the draft
+write, before a save (<<GDR-STORE-2>>). The save checks every put of the draft and of the step once more against its
+base, where somebody may have added a file since (<<GDR-STORE-5>>).
 
 *Draft tip.* The save reads the draft tip once; every attempt re-applies that commit. A draft written during the save
 is kept for the next save, not applied with this save's expected blob ids and message.
@@ -881,11 +894,13 @@ way the draft did not resolve:
 * a parent of the path is a file on the base the draft does not delete (the edit would make it a directory);
 * the path is a directory on the base holding a file the draft does not change (the edit would replace it).
 
-An addition below an existing directory is no overlap. A draft or a step that deletes every file of a directory and
-puts a file at its path resolves the second overlap: the save writes the file in the place of the directory, in one
-draft or over two saves, and the finalize carries both onto `main` (`ReplacedDirectoryTest`). A directory at a path with
-the zero id is as expected, since the caller saw no file there; a file of it nobody deleted is the overlap above. The
-draft write with expected ids (<<GDR-STORE-27>>) takes it as absent only when the write itself puts the file and deletes files of the directory.
+An addition below an existing directory is no overlap. A draft or a step that deletes every file of a directory and puts
+a file at its path resolves the second overlap: the save writes the file in the place of the directory, in one draft
+write, in two or over two saves, and the finalize carries it onto `main` (`ReplacedDirectoryTest`). A put in a draft
+that leaves a file of the directory is refused by the draft write already (<<GDR-STORE-2>>), so the save meets this
+overlap for a file somebody else added below the directory, and for a put of a step. A directory at a path with the zero
+id is as expected, since the caller saw no file there; a file of it nobody deleted is the overlap above. The draft write
+with expected ids (<<GDR-STORE-27>>) takes it as absent only when the write itself puts a file there.
 
 Two malformed arguments end the save as `NotSaved`, `StoreOutcome.MALFORMED`, naming neither value nor path. Nothing is
 fetched, written or pushed:
@@ -2146,12 +2161,13 @@ reads a message up to a NUL, so the trailers after it are missing
 the message
 |the scissors line of Git, `+------------------------ >8 ------------------------+`, anywhere in a line, so behind
 whichever comment character |`message: a scissors line` |Git reads nothing from that line on
-|a line of the form `<key>:` with a reserved key, in any case, also after or before spaces and tabs
+|a line that starts with a reserved key, in any case, and a colon; spaces and tabs may stand between the two
 |`message: a line has the form of a reserved trailer` |with the trailers of the store hidden, a forged `Actor` would be
 read in their place; with both read, two
 |===
 
-A line ends at CRLF, CR, LF, U+2028 or U+2029. A tab, a line that starts with `#` and an ordinary line `Name: value`
+A line ends at CRLF, CR, LF, U+2028 or U+2029. A tab, a line that starts with a space or a tab, also before a
+reserved key, a line that starts with `#` and an ordinary line `Name: value`
 pass, and stock Git reads the trailers of that commit (`SaveInputTest#stockGitReadsTheTrailers`). The rules follow git
 2.56.1 (`trailer.c`, `find_separator`; `wt-status.c`, `cut_line`). The finalize message is composed by the store and not
 checked.
@@ -2574,12 +2590,12 @@ Proofs are Git notes on their subjects, so the pending work is read from Git. Wr
 Measured with one proof per notes commit in a local bare repository on the build machine (2027-01-02,
 `AnchorVerificationCostTest` with `-Dgdr.measure.anchors=true`):
 +
-[cols="1,1,1,1,1"]
+[cols="1,1,1"]
 |===
-|Proofs |Trees read, every notes commit in full |Trees read, against the one before |Time, in full |Time, against the one before
+|Proofs |Trees read |Time
 
-|1,000 |173,374 |3,548 |0.9 s |0.4 s
-|3,000 |681,262 |11,557 |6.4 s |0.6 s
+|1,000 |3,548 |0.4 s
+|3,000 |11,557 |0.6 s
 |===
 
 [#GDR-STORE-18]
@@ -3369,8 +3385,10 @@ What a fault stops:
   (`TakenOutBranchTest`). The guard also counts how often each branch came into that list
   (`RepositoryGuard.timesTakenOut`, `StoreWriter.timesTakenOut(branch)`), for every writer of the clone and as long as
   the JVM runs. The list tells only whether a branch is out now. A component that answers from a state it read before
-  reads the count, then asks whether the branch is out, then reads the branch, and keeps the count with the state. It
-  compares the count before and after it computes an answer, each time after the question whether the branch is out:
+  reads the count, then asks whether the branch is out, then reads the branch, and keeps the count with the state. A
+  state it reads while the branch is out is not current, and the count does not tell so later: the count is the new one
+  already, and it stays the same when the branch returns. It compares the count before and after it computes an answer,
+  each time after the question whether the branch is out:
   the count changes while the branch is out, so a reader that meets the branch as returned meets the new count
   (`RepositoryGuardTest`). A branch whose first fetch failed is told as well, although the clone holds no reference
   of it. The open of a further writer, which fetches nothing and so does not visit that branch, keeps the name

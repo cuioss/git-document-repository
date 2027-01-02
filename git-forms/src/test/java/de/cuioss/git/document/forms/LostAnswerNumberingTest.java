@@ -56,6 +56,8 @@ import org.eclipse.jgit.lib.Repository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * A numbered entry is created once (GDR-FORMS-9): the first save of a new entry reaches the remote and its answer is
@@ -102,7 +104,11 @@ class LostAnswerNumberingTest {
                 operations);
     }
 
-    /** A workflow with two transitions into one state, a save that keeps the state and a finalize of a new entry. */
+    /**
+     * A workflow with two transitions into one state, a save that keeps the state and finalizes of a new entry: into a
+     * state that is not finalized, a frozen one, and two finalized ones, {@code closed} with the reopening {@code save}
+     * and {@code archived} without.
+     */
     private static TestWorkflow branching() {
         return TestWorkflow.of("""
                 start draft
@@ -132,6 +138,14 @@ class LostAnswerNumberingTest {
                         mechanism finalize
                         do doc.perform
                             performed -> sealed
+                    link next close [noop] ()
+                        step-up no
+                        do doc.perform
+                            performed -> closed
+                    link next archive [noop] ()
+                        step-up no
+                        do doc.perform
+                            performed -> archived
 
                 state review
                     link next save [noop] ()
@@ -156,6 +170,18 @@ class LostAnswerNumberingTest {
                         mechanism finalize
                         do doc.perform
                             performed -> approved
+
+                state closed
+                    finalized
+                    link next save [noop] ()
+                        do doc.reopen
+                            reopened -> draft
+
+                state archived
+                    finalized
+                    link next revise [noop] ()
+                        do doc.perform
+                            performed -> draft
 
                 state sealed terminal done success
                     finalized
@@ -429,6 +455,40 @@ class LostAnswerNumberingTest {
                     () -> assertEquals(published, tip(remote.repository()), "the repeat wrote no save commit"),
                     () -> assertTrue(String.valueOf(onRemote.get(COLLECTION + "/R-001/document.yaml"))
                             .contains("Entry"), "the entry of the first call"));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"close, content: a finalized document is reopened by its first save",
+            "archive, content: the current state offers no save"})
+    @DisplayName("GDR-FORMS-9, GDR-FORMS-18: the repeat of a finalize into a finalized state writes no change into the entry")
+    void repeatIntoAFinalizedState(String transition, String detail, @Remote LocalRemote remote) throws Exception {
+        DocumentTransitionsTest.seedMain(remote);
+        var author = TestPersons.caller("p-author");
+        try (var fixture = openBranching(remote, "writer", new ScriptedOperations().loseAcknowledgment(branch()))) {
+            var draft = RunningNumbers.newKey(numbered());
+            var entry = new DocumentKey(draft.collection(), "R-001");
+
+            var unseen = fixture.perform(author, ATTESTATION, draft, transition, newEntry(draft, "Entry"));
+            var published = tip(remote.repository());
+            var unfinished = fixture.perform(author, ATTESTATION, draft, transition, newEntry(draft, "Edited since"));
+            var resumed = fixture.perform(TestPersons.caller("p-other"), ATTESTATION, entry, transition, List.of());
+            var finished = fixture.perform(author, ATTESTATION, draft, transition, newEntry(draft, "Edited since"));
+            var repeat = fixture.perform(author, ATTESTATION, draft, transition, newEntry(draft, "Entry"));
+
+            assertUnseen(unseen);
+            assertAll(
+                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, unfinished.outcome(), "before the version"),
+                    () -> assertEquals(Optional.of(detail), unfinished.detail(), "with the rule of the state"));
+            var version = assertInstanceOf(Result.Performed.class, resumed,
+                    () -> "the finalize is resumed: " + resumed.outcome() + " " + resumed.detail()).version();
+            var performed = assertInstanceOf(Result.Performed.class, repeat,
+                    () -> "the repeat is performed: " + repeat.outcome() + " " + repeat.detail());
+            assertAll(
+                    () -> assertEquals(FormsOutcome.TRANSITION_REFUSED, finished.outcome(), "after the version"),
+                    () -> assertEquals(Optional.of(detail), finished.detail(), "with the same rule"),
+                    () -> assertEquals(version, performed.version(), "the repeat answers the version of the entry"),
+                    () -> assertEquals(published, tip(remote.repository()), "no call wrote a save commit"));
         }
     }
 

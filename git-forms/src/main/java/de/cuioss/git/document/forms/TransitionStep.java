@@ -402,7 +402,9 @@ final class TransitionStep implements SaveStep {
      * save gave it ends as
      * {@link #movedOn} says. An entry in a state no call writes in, as the frozen target of a {@code finalize},
      * takes no change of the draft: such a repeat is refused with the refusal of that state. One without a change
-     * writes nothing, a regenerated output included, and is answered with the entry as the former save wrote it.
+     * writes nothing, a regenerated output included, and is answered with the entry as the former save wrote it. An
+     * entry in any other finalized state takes no change of the draft either ({@link
+     * TransitionGuards#contentOfFinalized}); a repeat without one continues.
      *
      * @param saved   the attempt of the save
      * @param entry   the entry
@@ -424,7 +426,8 @@ final class TransitionStep implements SaveStep {
         }
         Optional<TransitionGuards.Refused> notWritable = guarded.notWritableIn(current);
         if (notWritable.isEmpty()) {
-            return null;
+            return changesSince(saved) ? guarded.contentOfFinalized(current)
+                    .map(refused -> refuse(refused.outcome(), refused.detail(), null)).orElse(null) : null;
         }
         if (changesSince(saved)) {
             return refuse(notWritable.get().outcome(), notWritable.get().detail(), null);

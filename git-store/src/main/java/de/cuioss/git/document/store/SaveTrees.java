@@ -37,6 +37,7 @@ import de.cuioss.git.document.core.RepositoryReader;
 import de.cuioss.git.document.core.RepositoryReader.ChangeType;
 import de.cuioss.git.document.core.RepositoryReader.PathChange;
 import org.eclipse.jgit.errors.CorruptObjectException;
+import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectChecker;
@@ -176,7 +177,7 @@ final class SaveTrees {
             ObjectId expectation = expected.get(change.path());
             boolean differs = expectation != null && !asExpected(repository, change.path(), expectation, base, own);
             boolean overlaps = change.type() != ChangeType.DELETED && base != null
-                    && overlaps(repository, change.path(), changedPaths, base);
+                    && overlaps(repository, change.path(), changedPaths, base.getTree());
             if (differs || overlaps) {
                 conflicts.add(change.path());
             }
@@ -285,26 +286,24 @@ final class SaveTrees {
     }
 
     /**
-     * Whether writing a file at the path would replace what the draft did not change on the base: a file of the base
-     * at one of the path's parents, which the edit turns into a directory, or a file of the base below the path, which
-     * the edit replaces by the file. A change of the draft at that place, such as the delete of the parent file,
-     * resolves the overlap.
+     * Whether writing a file at the path would replace what the draft did not change in a tree: a file at one of the
+     * path's parents, which the edit turns into a directory, or a file below the path, which the edit replaces by the
+     * file. A change of the draft at that place, such as the delete of the parent file, resolves the overlap.
      */
-    private static boolean overlaps(Repository repository, String path, Set<String> changed, RevCommit base)
+    private static boolean overlaps(Repository repository, String path, Set<String> changed, AnyObjectId tree)
             throws IOException {
         for (int slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) {
             String parent = path.substring(0, slash);
-            if (!changed.contains(parent) && isFile(repository, parent, base)) {
+            if (!changed.contains(parent) && isFile(repository, parent, tree)) {
                 return true;
             }
         }
-        RevTree tree = base.getTree();
         return RepositoryReader.read(tree, TREE, () -> holdsUnchangedBelow(repository, path, changed, tree));
     }
 
     /** Whether the tree holds a path below the path that the draft did not change. */
-    private static boolean holdsUnchangedBelow(Repository repository, String path, Set<String> changed, RevTree tree)
-            throws IOException {
+    private static boolean holdsUnchangedBelow(Repository repository, String path, Set<String> changed,
+            AnyObjectId tree) throws IOException {
         try (TreeWalk below = RepositoryReader.treeWalk(repository)) {
             below.addTree(tree);
             below.setRecursive(true);
@@ -341,11 +340,38 @@ final class SaveTrees {
         }
         Set<String> conflicts = new TreeSet<>();
         for (String path : puts) {
-            if (nested(path, puts) || base != null && overlaps(repository, path, paths, base)) {
+            if (nested(path, puts) || base != null && overlaps(repository, path, paths, base.getTree())) {
                 conflicts.add(path);
             }
         }
         return List.copyOf(conflicts);
+    }
+
+    /**
+     * Whether a put of a draft write would drop a file the write does not name: one below the path of the put, whose
+     * directory the put replaces, or one at a parent of the path, which the put turns into a directory
+     * ({@link #overlaps}). Two puts that overlap each other, and a write with an invalid path, are left to the writer
+     * of the commit, which refuses them.
+     *
+     * @param repository the clone
+     * @param edits      the edits of the draft write
+     * @param tree       the tree the edits are applied onto; {@code null} for none, which holds no file
+     * @return whether a file would be dropped
+     * @throws IOException if the tree cannot be read
+     */
+    static boolean dropsFile(Repository repository, List<GitTreeEdit> edits, @Nullable ObjectId tree)
+            throws IOException {
+        if (tree == null || !edits.stream().allMatch(SaveTrees::isWritablePath)) {
+            return false;
+        }
+        Set<String> paths = new HashSet<>();
+        edits.forEach(edit -> paths.add(edit.path()));
+        for (GitTreeEdit edit : edits) {
+            if (isPut(edit) && overlaps(repository, edit.path(), paths, tree)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether another put lies at one of the path's parents or below the path. */
@@ -371,11 +397,10 @@ final class SaveTrees {
         };
     }
 
-    /** Whether the commit holds a file, anything but a directory, at the path. */
-    private static boolean isFile(Repository repository, String path, RevCommit commit) throws IOException {
+    /** Whether the tree holds a file, anything but a directory, at the path. */
+    private static boolean isFile(Repository repository, String path, AnyObjectId tree) throws IOException {
         try (ObjectReader objects = repository.newObjectReader()) {
-            return RepositoryReader.findMode(objects, path, commit.getTree()).filter(mode -> !isTree(mode))
-                    .isPresent();
+            return RepositoryReader.findMode(objects, path, tree).filter(mode -> !isTree(mode)).isPresent();
         }
     }
 
