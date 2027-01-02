@@ -1045,7 +1045,10 @@ class DocumentTransitionsTest {
             value(fixture.writer().fetch());
             assertInstanceOf(DocumentTransitions.Result.NotPerformed.class,
                     fixture.perform(author, ATTESTATION, key, "approve", List.of()), "the first finalize is refused");
-            var other = commit(remote.repository(), target, stored(document, "Other", "owner", "approved"),
+            Map<String, byte[]> further = new LinkedHashMap<>();
+            files(remote.repository(), target).forEach((path, text) -> further.put(path, bytes(text)));
+            further.put(directory(key) + "notes.txt", bytes("Another file"));
+            var other = commit(remote.repository(), target, further,
                     Objects.requireNonNull(tip(remote.repository(), target)));
             signing.allowEvery();
             // the fetch of the retry brings the other save; a third save lands before the finalize fetches
