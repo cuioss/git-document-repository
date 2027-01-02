@@ -59,8 +59,9 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
 - **The quality report and its findings belong to the epic `quality-report` from now on** (moved there on the ledger branch); it marks there what is fixed. Both epics share the 3 slots and one land.
 - **#296 `666e3a56` moved the module paragraphs of `AGENTS.md` to `doc/module-reference.adoc`** (operator, outside the epic): a spec staged from now on names that file.
 - The operator sends the 29 corrections of the client pages to `cui-workflow`; they stand in the same archived message. 3 and 12 are incomplete (landings/PLAN-54.md).
-- Waiting minors: m1 and m2 of landings/PLAN-64.md, m1 of landings/PLAN-65.md, m1 and m2 of landings/PLAN-66.md go with the plan for the two majors.
-- Candidates: the plan for the two majors; step 5 of ADR-0019, free since PLAN-64; the ADR for a later repository that anchors the subjects of an earlier one.
+- Waiting minors: m1 and m2 of landings/PLAN-64.md, m1 of landings/PLAN-65.md, m1 and m2 of landings/PLAN-66.md are in PLAN-67.
+- **PLAN-67 is staged and emitted 2027-01-02** (WS-08, 4 deliverables): the majors of PLAN-65 and PLAN-64, and m1 of PLAN-64. It leaves `InCoreWriter` to PLAN-01 of `quality-report`.
+- Candidates: step 5 of ADR-0019, free since PLAN-64; the ADR for a later repository that anchors the subjects of an earlier one.
 - The Audit-Notary side of WS-06 is `handover-audit-notary.md`, carried by the operator; nothing is written there from this epic.
 - Closed: the emit of PLAN-30 and PLAN-31, the landings of PLAN-10 and PLAN-29 (history.md:2637-2653).
 
@@ -415,6 +416,7 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:2637
   (1) *A draft that puts a file at a directory whose files it does not delete* (85): refused, as GDR-STORE-3 asks and the guide tells the caller to delete the files; the two tests that hold the opposite change. Follow-up named: one deliverable of the plan for the two majors.
   (2) *The test for two approvals at the same time* (90): it has to lose a push (`ScriptedOperations.beforePush`), for a verdict and for a reviewed finalize. Follow-up named: one deliverable of the same plan.
   (3) *Changed content with a second finalize of a finalized document, in a unit without the review* (75): refused, since GDR-FORMS-18 lets only the act `save` change it. Follow-up named: the same plan, with the sentences m2 of landings/PLAN-64.md, m1 of landings/PLAN-65.md, m1 and m2 of landings/PLAN-66.md.
+- **2027-01-02 — PLAN-67 alone is emitted from this epic** (operator, question tool, "here 76 only. The other epics plans are strarted from the other epic"; read as PLAN-67): the epic `quality-report` starts its own plans. Not chosen: a split of the slots from here.
 
 ## Open Defects
 
@@ -433,11 +435,11 @@ Digest of generation 6 (condensed 2026-12-25); the full text is `history.md:3115
 > ↪ Archived to history.md § "The medium findings of the quality report are planned and landed (#314, #315, #317)" — PLAN-64, PLAN-65 and PLAN-66 shipped 2027-01-02; what is left of STORE-A-3 is the next entry
 - **A draft that puts a file at the path of a directory, without deleting its files, removes them all, and save and finalize publish that** (landings/PLAN-65.md M1, major): GDR-STORE-3 asks for a conflict, two tests of
   `ReplacedDirectoryTest` hold the opposite, and the design of `git-core` and the line of STORE-A-3 say that the store refuses it.
-  [decided 2027-01-02, handle-open (1): refused; see Decisions]
-  [keep: open_item — staged on the operator's word]
+  [decided 2027-01-02, handle-open (1): refused; staged 2027-01-02 as deliverable 1 of PLAN-67]
+  [keep: open_item — retire with the landing of PLAN-67]
 - **The test for two approvals at the same time runs them one after the other** (landings/PLAN-64.md M1, major): `ReviewTest.simultaneousApprovals` loses no push, and the design cites it as the proof. By reading the code is right.
-  [decided 2027-01-02, handle-open (2): the test loses a push; see Decisions]
-  [keep: open_item — staged on the operator's word]
+  [decided 2027-01-02, handle-open (2): the test loses a push; staged 2027-01-02 as deliverable 2 of PLAN-67]
+  [keep: open_item — retire with the landing of PLAN-67]
 > ↪ Archived to history.md § "PLAN-60 closed the cost of opening an index (#308)" — PLAN-60, the same landing; what still grows with documents times working branches is a stated limit
 > ↪ Archived to history.md § "PLAN-66 closed the cost of VerifyAnchors (#315)" — PLAN-66 shipped 2027-01-02 (#315 `ec24b0a2`, landings/PLAN-66.md); what is left is the next entry
 - **A repository whose anchor notes are full stays full:** each checkpoint it still makes has no proof (landings/PLAN-46.md; stated in the usage guide of `git-store`).

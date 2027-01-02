@@ -40,6 +40,7 @@ grouped by their shared cause; a low one is fixed only where a plan rewrites the
 | PLAN-62-ci-checks-read-what-they-judge | shipped | #310, landings/PLAN-62.md; the major of PLAN-59; SEC-B-4, SEC-B-8; m1 of PLAN-49, m1 of PLAN-58 |
 | PLAN-65-what-a-save-and-a-finalize-take | shipped | #314, landings/PLAN-65.md (one major); STORE-A-2, A-3, A-4, B-2, B-3, D-2, NEW-CORE-B-1, SEC-B-2 |
 | PLAN-66-proofs-read-once-and-refusals-tested | shipped | #315, landings/PLAN-66.md; the cost of `VerifyAnchors`; STORE-D-3, TEST-2; small gaps of PLAN-59 and PLAN-60 |
+| PLAN-67-a-draft-drops-no-file-unseen | staged | the majors of PLAN-64 and PLAN-65, m1 of PLAN-64 |
 
 ## Sequencing and Surface Notes
 
