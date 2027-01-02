@@ -663,7 +663,7 @@ public final class VerifyFourEyes {
                 sinceBefore.forEach(changes -> removed.addAll(changes.removed()));
                 List<ReviewRecord> verdicts = new ArrayList<>(borneOut(Objects.requireNonNull(records.value()),
                         blobIds, introduced, removed));
-                verdicts.addAll(removedRequests(blobIds, introduced));
+                verdicts.addAll(removedRequests(blobIds, introduced, removed));
                 String revision = ContentRevision.of(ContentChange.Side.of(held, directory),
                         placement.rules().scope(directory));
                 new ReviewUnit.Subject("", List.copyOf(editors), verdicts, revision, false)
@@ -741,14 +741,15 @@ public final class VerifyFourEyes {
 
             /**
              * The requests for changes a commit of the person they name brought in since the version before and the
-             * version does not hold as they were. The library deletes such a record only with a reopening, whose
-             * records the version before holds, so its removal came past the library and it still counts.
+             * version does not hold as they were, or whose file a commit since then removed. The library deletes such a
+             * record only with a reopening, whose records the version before holds, so its removal came past the
+             * library and it still counts.
              */
             private List<ReviewRecord> removedRequests(Map<String, String> blobIds,
-                    List<CloneReader.Introduced> introduced) {
-                List<ReviewRecord> removed = new ArrayList<>();
+                    List<CloneReader.Introduced> introduced, Set<String> removed) {
+                List<ReviewRecord> requests = new ArrayList<>();
                 for (CloneReader.Introduced file : introduced) {
-                    if (!file.blobId().equals(blobIds.get(file.path()))) {
+                    if (removed.contains(file.path()) || !file.blobId().equals(blobIds.get(file.path()))) {
                         // a file that is no record was never a request
                         Optional.ofNullable(ReviewRecords.at(source.files().savedCommit(file.commitId()), file.path(),
                                 directory).value())
@@ -756,11 +757,11 @@ public final class VerifyFourEyes {
                                         && file.actors().contains(held.by()))
                                 .ifPresent(held -> {
                                     read.add(file.commitId());
-                                    removed.add(held);
+                                    requests.add(held);
                                 });
                     }
                 }
-                return removed;
+                return requests;
             }
 
             /** What the commits of the version outside a history did to the files of the records. */

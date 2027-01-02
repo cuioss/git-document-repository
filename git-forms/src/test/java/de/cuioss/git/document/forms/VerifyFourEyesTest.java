@@ -322,15 +322,23 @@ class VerifyFourEyesTest {
     void requestedChangesAndUnreadableRecords(@Remote LocalRemote remote) throws Exception {
         seedMain(remote);
         var requested = document();
+        var restored = document();
         var unreadable = document();
         try (var fixture = withoutRule(remote)) {
-            submitted(fixture, requested);
-            String id = Ulid.next();
-            pushed(remote, fixture, requested, new Performed("p-reviewer", "changes"),
-                    Map.of(directory(requested) + "gdr/reviews/" + id + ".yaml", ReviewRecords.encode(new ReviewRecord(
-                            id, "p-reviewer", Instant.parse("2026-12-01T09:00:00Z"), ReviewRecord.Verdict.CHANGES,
-                            "Not yet.", revision(fixture, requested)))));
-            performed(perform(fixture, AUTHOR, requested, "approve"));
+            for (DocumentKey key : List.of(requested, restored)) {
+                submitted(fixture, key);
+                String id = Ulid.next();
+                String path = directory(key) + "gdr/reviews/" + id + ".yaml";
+                var request = Map.of(path, ReviewRecords.encode(new ReviewRecord(id, "p-reviewer",
+                        Instant.parse("2026-12-01T09:00:00Z"), ReviewRecord.Verdict.CHANGES, "Not yet.",
+                        revision(fixture, key))));
+                pushed(remote, fixture, key, new Performed("p-reviewer", "changes"), request);
+                if (key.equals(restored)) {
+                    without(remote, fixture, key, path);
+                    pushed(remote, fixture, key, new Performed("p-reviewer", "changes"), request);
+                }
+                performed(perform(fixture, AUTHOR, key, "approve"));
+            }
             submitted(fixture, unreadable);
             pushed(remote, fixture, unreadable, new Performed("p-reviewer", "approve"),
                     Map.of(directory(unreadable) + "gdr/reviews/" + Ulid.next() + ".yaml", bytes("by: [\n")));
@@ -339,8 +347,13 @@ class VerifyFourEyesTest {
 
         var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE), ALIAS);
 
-        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, sorted(line(remote, requested, "CHANGES_REQUESTED approve"),
-                line(remote, unreadable, "UNREADABLE approve")), List.of()), ran, "neither is a sound version");
+        assertAll(
+                () -> assertEquals(VerifyFourEyes.SAME_PERSON, ran.code(), "the exit code"),
+                () -> assertEquals(sorted(line(remote, requested, "CHANGES_REQUESTED approve"),
+                        line(remote, restored, "REVIEWER_UNKNOWN approve"),
+                        line(remote, restored, "CHANGES_REQUESTED approve"),
+                        line(remote, unreadable, "UNREADABLE approve")), ran.out().stream().sorted().toList(),
+                        "none is a sound version"));
     }
 
     @Test

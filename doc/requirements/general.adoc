@@ -217,7 +217,8 @@ exactly its constants:
 |`INVALID` |invalid |schema validation, typed links, a newly entered person field value that is not a current member
 |`MANDATORY_FIELDS_MISSING` |mandatory fields missing |a transition that checks `required`
 (xref:git-forms.adoc#GDR-FORMS-2[GDR-FORMS-2])
-|`MISMATCH` |mismatch |check of the generated output
+|`MISMATCH` |mismatch |check of the generated output, a finalize completed by a retry
+(xref:git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5])
 |`TRANSITION_REFUSED` |transition refused |workflow
 |`ACCESS_DENIED` |access denied |a transition, a stage operation or a change of content whose right the application's
 access check denies (xref:git-forms.adoc#GDR-FORMS-5[GDR-FORMS-5])

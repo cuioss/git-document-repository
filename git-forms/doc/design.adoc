@@ -1843,7 +1843,9 @@ The output on the tip must be the library's, since its change alone changes no r
 (`TransitionSave.ownOutput`): the one generated from the tip's data now or, because the template may have changed
 meanwhile (`ReviewTest#templateChangedAfterTheSave`), that of the commit that entered the state while the content is the
 same. Any other ends the call as `MISMATCH` with the detail `<path>: not the generated output`
-(`ReviewTest#outputChangedAfterTheSave`), and no version is made. A save that reopens the document generates it again.
+(`ReviewTest#outputChangedAfterTheSave`), and no version is made. This also refuses an output a save within the
+state wrote before the template changed. A save of the document, in the state or by reopening it, generates the output
+again. In a frozen state, which takes no save, the file is put back on the branch.
 
 A tip that passes runs only `StoreWriter.finalizeVersion(caller, attestation, key, tip)`, pinned to that tip: no second
 write of the status, no draft, none of the caller's edits, no second verification. The finalize fetches first, so a branch that
@@ -4252,7 +4254,7 @@ Tests: `VerifyFourEyesTest#listThatLeavesOutAPerson`, `#recordOfAPersonNoCommitN
 *One read of the history.* The run reads the commits of a version in one walk from the commit the version finalized
 (`CloneReader.walkedOutside`), which reads each commit once, lists the files of the directory once per commit and keeps
 its parents, its commit time, its trailers and whether it changed the directory (`VersionHistory.read`), and in a second
-one for the commits that brought in the records (`CloneReader.introduced`). So the walks of a version, and the commits
+one for the commits that brought in the records (`CloneReader.fileChanges`). So the walks of a version, and the commits
 they read, grow with the number of its commits, not with their square.
 
 Two reads stay outside. For a version with a version before it, each commit that changed the directory

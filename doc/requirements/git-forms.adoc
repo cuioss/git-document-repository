@@ -164,8 +164,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-4[GDR-FORMS-4].
   undo a finalize.
 * A finalize whose save succeeded and whose version was not created must be completed by performing the same
   transition again, and by no other transition: the commit that entered the state must name the performed
-  transition. It must be refused when the generated output was changed since that save: no version may hold another
-  output than the library generated.
+  transition. It must be refused when the tip holds another output than the library generated, so that no version
+  holds one.
 * A finalize that only completes an earlier one of the document must finalize its own saved state as well, so that both
   versions exist. When no version holds its saved state after that, the outcome must be saved, not finalized.
 * A finalize must count as complete when a version (xref:git-store.adoc#GDR-STORE-6[GDR-STORE-6]) holds the commit

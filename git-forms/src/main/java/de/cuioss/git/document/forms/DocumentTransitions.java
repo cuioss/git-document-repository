@@ -184,7 +184,8 @@ import org.jspecify.annotations.Nullable;
  * commit that names no transition, is not resumed. A resumed call that names a reviewed revision or commit finalizes
  * only when the commit that entered the state was saved onto what was reviewed and the tip still holds that revision;
  * the conditions of the review are applied to it on the tip.
- * A branch that moved since is refused by the pin with nothing written.
+ * A tip whose generated output is not the one the library generated, a file that is part of no revision, is refused as
+ * {@link FormsOutcome#MISMATCH}. A branch that moved since is refused by the pin with nothing written.
  * Any other transition whose {@code from} is not the current state stays {@link FormsOutcome#TRANSITION_REFUSED}, and
  * so does a finalize transition whose saved state already has its version.
  * A save whose draft changes nothing, such as a self-loop from {@code approved} to {@code approved} that writes identical

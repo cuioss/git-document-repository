@@ -1632,10 +1632,10 @@ stage, and perform again.
 on every finalize and on `complete`.
 |Nothing saved. `Result.Refused` holds the JSON Pointers of the missing fields; fill them, perform again.
 |`MISMATCH` |`OutputCheck` found an output that differs from the regenerated one, or is missing.
-A retry of a finalize that failed after its save met an output changed since.
+A retry of a finalize that failed after its save met a tip with such an output.
 |Nothing written; the detail names the output paths only. The output was written outside a save of `git-forms`, or
 under another template or schema than the check's. A save through `DocumentTransitions` regenerates the output from
-the data of the attempt.
+the data of the attempt; for a document in a frozen state, put the file back on its branch.
 |`TRANSITION_REFUSED` |The workflow has no such transition or stage, the current state does not allow it, a stage
 does not apply, is already completed or is not completed, or the call changes content in a state without the
 transition `save` (`content: the current state offers no save`).
