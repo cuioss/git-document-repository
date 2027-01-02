@@ -1204,9 +1204,9 @@ The attempt is refused:
   joined with their parts, so the save ends with that result, not a step failure;
 * with the passed-on `MALFORMED` for a split part or a fragment that the attempt holds as a symbolic link. The detail is
   `<path>: not a regular file`, as of the check of a commit (`DocumentTransitionsTest.linkedFragment`,
-  `DocumentDirectoryTest.linkedSplitPart`). The save writes `document.yaml` and the status itself, as regular files.
-  A kind without a template
-  generates nothing and reads no fragment, so a linked fragment of such a kind is saved.
+  `DocumentDirectoryTest.linkedSplitPart`). The save writes `document.yaml`, the status and the part of a stage
+  operation itself, as regular files that replace a link. A kind without a template generates nothing and reads no
+  fragment, so a linked fragment of such a kind is saved.
 
 The step reads the attempt's files through the store's view, which bounds every blob by `ExplicitSave.BLOB_LIMIT`
 (xref:../../doc/requirements/git-store.adoc#GDR-STORE-21[GDR-STORE-21]). That bound is 16 MiB, equal to

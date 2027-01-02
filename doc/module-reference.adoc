@@ -328,7 +328,7 @@ validation tells whether a schema applies, the value counts. `Attachments` with 
 through `Binaries` of `git-store`, bounded by `store.binaries.max-size` or the lower `attachments.max-size` of the kind;
 its name, media type and size are `gdr.files.<ulid>`, and every save checks that entry and file belong together. A name
 or media type with a control character or an unpaired surrogate is `INVALID`. A draft whose `gdr` or `gdr.files` is no
-mapping is `MALFORMED` for `attach` and `detach`, and stays as it is. Output:
+mapping is `MALFORMED` for `attach` and `detach`, and stays as it is; a `gdr.files` of `null` counts as none. Output:
 `DocumentTemplate`, `OutputCheck` and the main class `+VerifyOutput [--path <path>] [--clause <place>:<keyword>]...
 <git-dir> <revision> <collection> <schema-file> <template-file> <workflow-file>+`, which read the
 state of each document from its status. `OutputCheck` takes every directory that holds `document.yaml` or `report.adoc`

@@ -66,6 +66,9 @@ public record Attachment(String id, String name, String mediaType, long size) {
     /** The detail of data whose attached files cannot be listed. */
     static final String NOT_A_LIST = "gdr.files: not a mapping of attached files";
 
+    /** The name of the argument with the media type, as a refusal names it. */
+    private static final String MEDIA_TYPE = "mediaType";
+
     private static final String NOT_A_TEXT =
             ": not 1 to 255 characters without a control character or an unpaired surrogate";
 
@@ -84,7 +87,7 @@ public record Attachment(String id, String name, String mediaType, long size) {
      */
     public Attachment {
         Optional<String> problem = problem(Objects.requireNonNull(id, "id"), Objects.requireNonNull(name, "name"),
-                Objects.requireNonNull(mediaType, "mediaType"), size);
+                Objects.requireNonNull(mediaType, MEDIA_TYPE), size);
         if (problem.isPresent()) {
             throw new IllegalArgumentException(problem.get());
         }
@@ -105,7 +108,7 @@ public record Attachment(String id, String name, String mediaType, long size) {
      */
     public static FormsResult<Attachment> of(String id, String name, String mediaType, long size) {
         Optional<String> problem = problem(Objects.requireNonNull(id, "id"), Objects.requireNonNull(name, "name"),
-                Objects.requireNonNull(mediaType, "mediaType"), size);
+                Objects.requireNonNull(mediaType, MEDIA_TYPE), size);
         return problem.<FormsResult<Attachment>>map(detail -> FormsResult.of(FormsOutcome.INVALID, detail))
                 .orElseGet(() -> FormsResult.ok(new Attachment(id, name, mediaType, size)));
     }
@@ -204,14 +207,14 @@ public record Attachment(String id, String name, String mediaType, long size) {
             return Optional.of("name" + NOT_A_TEXT);
         }
         if (!isText(mediaType)) {
-            return Optional.of("mediaType" + NOT_A_TEXT);
+            return Optional.of(MEDIA_TYPE + NOT_A_TEXT);
         }
         return size < 0 ? Optional.of("size: negative") : Optional.empty();
     }
 
     /**
      * Whether a text is one to {@value #MAX_NAME_LENGTH} code points without a control character or an unpaired
-     * surrogate. UTF-8 cannot hold such a surrogate, so no file could carry it.
+     * surrogate. {@link YamlDocumentCodec#encode(java.util.Map)} throws for such a surrogate.
      */
     private static boolean isText(String text) {
         return !text.isEmpty() && text.codePointCount(0, text.length()) <= MAX_NAME_LENGTH

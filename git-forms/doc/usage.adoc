@@ -1003,7 +1003,8 @@ Source: `AttachmentsTest#attachThenSave`; `content` is an `InputStream` of `size
 * `attach` and `detach` write only onto the `document.yaml` they read. When another draft write of the caller keeps
   changing it, they end as the passed-on `CONFLICT` with nothing written: call again.
 * An application that writes `document.yaml` into a draft keeps the key `gdr` as it read it. Onto a draft whose `gdr`
-  or `gdr.files` is no mapping, `attach` and `detach` are `MALFORMED`, and the draft stays as it is.
+  or `gdr.files` is no mapping, `attach` and `detach` are `MALFORMED`, and the draft stays as it is. A `gdr.files` of
+  `null` counts as no attached file.
 
 Details: xref:design.adoc#attached-files[Design, Attached Files].
 

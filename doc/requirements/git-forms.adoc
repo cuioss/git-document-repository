@@ -79,9 +79,10 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-2[GDR-FORMS-2].
 * The data file must hold no state: a file that holds one under the reserved key must be refused as malformed
   wherever the state of the document is read.
 * A file of any type must be attachable to a document or entry. Its path must hold no name a user chose; its display
-  name, media type and size must be data of the document. A display name or media type no file can carry must be
-  refused. Attaching and detaching must refuse a draft whose reserved block or list of files is no mapping, and never
-  replace what stands there.
+  name, media type and size must be data of the document. A display name or media type with a control character
+  or an unpaired surrogate must be refused.
+* Attaching and detaching must refuse a draft whose reserved block or list of files is no mapping, and never replace
+  what stands there. A list of files that is null holds nothing and must count as none.
 * An attached file must be bounded by the store's limit for binary content, which a kind may lower and never raise,
   checked before the content is read (xref:git-store.adoc#GDR-STORE-27[GDR-STORE-27]). It must never be transformed,
   never merged by content and never held in memory.
@@ -102,7 +103,8 @@ Design: xref:../../git-forms/doc/design.adoc#GDR-FORMS-3[GDR-FORMS-3].
   application.
 * The check must find every output of the commit, also one whose data file is missing or a link, and must
   report data, a part or a fragment that is a link and never read it as absent. A save that generates an output must
-  refuse such a file as the check does, with nothing committed. The check must tell how many outputs it
+  refuse a linked part or fragment as the check does, with nothing committed. A file the save writes itself must
+  replace a link by a regular file. The check must tell how many outputs it
   checked, and a run that checked none must not end as a passed check.
 * The check must read a workflow unit that holds clauses of the application (<<GDR-FORMS-1>>): the caller must be
   able to declare each such clause for a run, and a clause nobody declared must still refuse the unit.
