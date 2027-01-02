@@ -171,6 +171,11 @@ class InboxDeliveryTest {
             var surrogate = inbox.deliver(delivery(pseudonym(), pseudonym(), broken));
             var recipient = inbox.deliver(delivery(pseudonym(), "no/pseudonym", body));
             var size = inbox.deliver(delivery(pseudonym(), pseudonym(), tooLong));
+            var sender = pseudonym();
+            var script = inbox.deliver(new Delivery.Internal(caller(sender), attestation(), sender, pseudonym(), body,
+                    URI.create(SCRIPT)));
+            var lines = inbox.deliver(delivery(pseudonym(), pseudonym(),
+                    new MessageBody(word() + "\n" + word(), word(), target)));
 
             assertAll(
                     () -> assertEquals(ChannelResult.failed("inbox: not an internal delivery"), external),
@@ -179,6 +184,8 @@ class InboxDeliveryTest {
                     () -> assertEquals("recipient: invalid", recipient.detail()),
                     () -> assertEquals(ChannelResult.failed("inbox: the body or its link is longer than 65536 characters"),
                             size),
+                    () -> assertEquals(ChannelResult.failed("inbox: the body or its link is one no send makes"), script),
+                    () -> assertEquals(ChannelResult.failed("inbox: the body or its link is one no send makes"), lines),
                     () -> assertEquals(List.of(), references(remote.repository(), "refs/heads/")));
         }
     }

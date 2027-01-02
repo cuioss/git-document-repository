@@ -105,6 +105,14 @@ Source: `InboxQueryTest.findsByStatusAndTime`.
 The messages come oldest first. Decide before the call whether the user may read this inbox: the search does not. A
 message another instance delivered appears after the next fetch of the writer.
 
+Sender, subject, text and link are what the file of the message says. Whoever can push to the repository can write a
+file that names another sender. Only a verified signature of the commit proves who wrote it
+(xref:../../git-store/doc/usage.adoc#_restrict_a_signing_key_to_paths[Using `git-store`, Restrict a signing key to
+paths]). The link may lead to any host: compare it with the address of your application before you render it.
+
+A file whose sender, subject, text or link no send writes, such as one with a `javascript:` link, is not returned
+(`InboxQueryTest.leavesOutAFileNoSendWrites`).
+
 === Mark a message done
 
 [source,java]
@@ -155,6 +163,10 @@ Source: `InboxRotationTest.carriesTheOpenMessages` for the third step.
 A file that cannot be read as a message stops the call before it writes anything. The detail names its id: repair or
 delete the file first. Done messages stay behind.
 
+Two kinds of file stay behind without a report. One is a file whose sender, subject, text or link no send writes. The
+other is a file below `inbox/<recipient>/` whose name is no message id, a ULID in upper case: only `erase` sees it. Look
+for such files in the old repository before you delete it.
+
 `OK` says that the new repository holds every open message and no other one in an inbox. A repeated call compares
 each inbox the new repository already holds with the open messages of the old one. It is `REFUSED`, with the detail
 `target: an inbox holds other messages than the open ones of this repository`, when they differ: the old repository
@@ -204,6 +216,8 @@ if (holders.isOk()) {
 ----
 
 Source: `WorkflowTasksTest.namesTheHoldersForARequest` for the first call.
+
+An empty list means that nobody was asked: nobody holds the role, and a send to no recipient is `OK` without a report.
 
 A result that is not `OK` names nobody: so with a person directory of the application that cannot tell the entries
 bound to a login, which answers `NOT_SUPPORTED`
@@ -288,8 +302,8 @@ inbox again
 <<_limits>>
 |another outcome |passed on from the person directory, the signature or the save
 (xref:../../git-store/doc/usage.adoc#_outcomes_and_how_to_handle_them[Using `git-store`]) |as for a save
-|`FAILED` of a delivery |a delivery of another type than `internal`, a body with an unpaired surrogate, or a body or
-link of more than 65,536 characters |correct the mapping or the body
+|`FAILED` of a delivery |a delivery of another type than `internal`, a body with an unpaired surrogate, a body or
+link of more than 65,536 characters, or a body or link no send makes |correct the mapping or the body
 |===
 
 Log messages: xref:LogMessages.adoc[Log Messages for git-messaging-inbox].
@@ -312,8 +326,8 @@ Log messages: xref:LogMessages.adoc[Log Messages for git-messaging-inbox].
   logged in for is delivered, and whoever binds that entry later reads it
   (xref:../../git-messaging/doc/usage.adoc#_limits[Using `git-messaging`, Limits]). `WorkflowTasks` names no such
   entry; an application that chooses recipients by another search asks for bound entries too.
-* A due search reads the history of every document with a due deadline that is not met. Its cost grows with their
-  number and versions.
+* A due search reads the history of every document with a due deadline that is not met. Its cost is their number times
+  the commits their branches reach, those of other documents included.
 * A due search sees the commits its clone has fetched; end its window before the last fetch, with a margin.
 * An inbox the store holds back (`writer.heldBranches()`) is shown as it was before the offending commit.
 * A deadline that is met, or left with its state, between two runs is never reported.
@@ -323,6 +337,6 @@ Log messages: xref:LogMessages.adoc[Log Messages for git-messaging-inbox].
 
 * The rotation as a whole is a manual task of the operator; the module carries the inboxes only
   (xref:../../doc/requirements/general.adoc#GDR-GEN-8[GDR-GEN-8]).
-* No assignment of a document or a task to a person, and no attachments
+* No assignment of a document or a task to a person, and no attachments, which are wanted
   (xref:../../doc/concepts/messaging.adoc#_open_questions[Messaging, Open Questions]).
 * No native image of `git-messaging-inbox` is built here.

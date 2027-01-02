@@ -98,6 +98,9 @@ final class InboxFixtures {
     /** The authority of every caller. */
     static final String AUTHORITY = "https://idp.example";
 
+    /** A link no send writes. */
+    static final String SCRIPT = "javascript:alert(1)";
+
     /** The start of every subject; the pseudonym is the rest, so a subject written as a pseudonym fails a test. */
     private static final String SUBJECT = "subject-of-";
 
@@ -144,6 +147,19 @@ final class InboxFixtures {
 
     static Delivery.Internal delivery(String sender, String recipient, MessageBody body) {
         return new Delivery.Internal(caller(sender).expecting(sender), attestation(), sender, recipient, body, link(body));
+    }
+
+    /** The content of a message file that is well-formed and holds the link, which no send writes. */
+    static byte[] fileNoSendWrites(String link, @Nullable Instant done) {
+        return bytes("""
+                subject: %s
+                text: %s
+                sender: %s
+                document: %s
+                link: "%s"
+                received: "%s"
+                """.formatted(word(), word(), pseudonym(), document().text(), link, START)
+                + (done == null ? "" : "done: \"" + done + "\"\n"));
     }
 
     /** The one message of a recipient, delivered by a new sender. */

@@ -120,7 +120,13 @@ class LinkTemplateTest {
                 Arguments.of("{kind}://app.example/{id}", LinkTemplate.PLACEHOLDER_MISPLACED),
                 Arguments.of("ht{parts}tps://app.example/{id}", LinkTemplate.PLACEHOLDER_MISPLACED),
                 Arguments.of("https://app.example/{parts}", LinkTemplate.NO_ID),
-                Arguments.of("https://user:secret@app.example/{id}", LinkTemplate.USER_INFORMATION));
+                Arguments.of("https:/app.example/{id}", "messaging.link-template: no host"),
+                Arguments.of("HTTP:/app.example/{id}", "messaging.link-template: no host"),
+                Arguments.of("https:///app.example/{id}", "messaging.link-template: no host"),
+                Arguments.of("https://:8443/{id}", "messaging.link-template: no host"),
+                Arguments.of("javascript://%0aopen('{id}')", "messaging.link-template: a scheme that carries content"),
+                Arguments.of("JavaScript:/{id}", "messaging.link-template: a scheme that carries content"),
+                Arguments.of("https://user:secret@app.example/{id}", "messaging.link-template: user information"));
     }
 
     @ParameterizedTest(name = "{0}: {1}")

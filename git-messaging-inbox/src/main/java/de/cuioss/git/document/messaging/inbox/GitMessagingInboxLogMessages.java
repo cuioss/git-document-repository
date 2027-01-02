@@ -105,7 +105,7 @@ public final class GitMessagingInboxLogMessages {
                 .identifier(102)
                 .build();
 
-        /** A run of the retention found files it cannot read as messages and kept them: their number. */
+        /** A run of the retention kept files that are no message, those no send writes included: their number. */
         public static final LogRecord UNREADABLE_KEPT = LogRecordModel.builder()
                 .template("The retention kept %s files that cannot be read as messages")
                 .prefix(PREFIX)

@@ -28,8 +28,10 @@ import java.util.Optional;
 
 import de.cuioss.git.document.forms.FormSchema;
 import de.cuioss.git.document.forms.YamlDocumentCodec;
+import de.cuioss.git.document.messaging.Delivery;
 import de.cuioss.git.document.messaging.MessageBody;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreReferences;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.store.TypedLink.DocumentLink;
@@ -80,6 +82,26 @@ final class MessageFile {
             FormSchema.parse("message.schema.yaml", SCHEMA.getBytes(StandardCharsets.UTF_8)).value(),
             "the schema of a message file"));
 
+    /**
+     * What a file is read as, the entry the index holds of it.
+     *
+     * @param message the message, or {@code null} for a file that is none
+     * @param unsent  whether the file has the form of a message, but a sender, a subject, a text or a link no send
+     *                writes. Any other file that is none cannot be read, and may be a damaged message
+     */
+    record Held(@Nullable InboxMessage message, boolean unsent) {
+
+        /** A file that cannot be read as a message. */
+        static final Held UNREADABLE = new Held(null, false);
+
+        /** A file of the form of a message that no send writes. */
+        static final Held FOREIGN = new Held(null, true);
+
+        boolean isNoMessage() {
+            return message == null;
+        }
+    }
+
     private MessageFile() {
         // static members only
     }
@@ -95,6 +117,14 @@ final class MessageFile {
      */
     static boolean isWritable(MessageBody body) {
         return StandardCharsets.UTF_8.newEncoder().canEncode(body.subject() + '\n' + body.text());
+    }
+
+    /**
+     * Tells whether a send makes this message: its body breaks no rule of a send and neither does its link, and both are
+     * {@linkplain #isWithinBound within the bound}.
+     */
+    static boolean isSendable(MessageBody body, URI link) {
+        return body.refusal().isEmpty() && Delivery.linkRefusal(link).isEmpty() && isWithinBound(body, link);
     }
 
     /** Tells whether the texts of a message are within {@link #MAX_LENGTH}. */
@@ -137,27 +167,52 @@ final class MessageFile {
      * @return the message, or empty for a content that is no message
      */
     static Optional<InboxMessage> decode(DocumentKey key, byte[] content) {
+        return Optional.ofNullable(read(key, content).message());
+    }
+
+    /**
+     * Reads the file of a message like {@link #decode}, and tells a file no send writes from one that cannot be read.
+     *
+     * @param key     the key of the file, which holds the recipient and the id
+     * @param content the content
+     * @return what the file is
+     */
+    static Held read(DocumentKey key, byte[] content) {
         StoreResult<Map<String, @Nullable Object>> decoded = CODEC.decode(content);
         if (!decoded.isOk()) {
-            return Optional.empty();
+            return Held.UNREADABLE;
         }
         Map<String, @Nullable Object> data = Objects.requireNonNull(decoded.value(), "a success carries its value");
         if (!(data.get(DOCUMENT) instanceof String target)
                 || !(TypedLink.parse(target).value() instanceof DocumentLink document)) {
-            return Optional.empty();
+            return Held.UNREADABLE;
         }
         try {
             MessageBody body = new MessageBody(text(data, SUBJECT), text(data, TEXT), document);
-            URI link = new URI(text(data, LINK));
-            if (!isWithinBound(body, link)) {
-                return Optional.empty();
-            }
-            return Optional.of(new InboxMessage(key.readableKey().orElseThrow(), Inbox.messageId(key), blobId(content),
-                    text(data, SENDER), body, link,
-                    Instant.parse(text(data, RECEIVED)),
-                    data.containsKey(DONE) ? Instant.parse(text(data, DONE)) : null));
-        } catch (IllegalArgumentException | URISyntaxException | DateTimeParseException _) {
-            // a key that holds no text, a link that breaks its form or an instant that is none
+            String sender = text(data, SENDER);
+            String link = text(data, LINK);
+            Instant received = Instant.parse(text(data, RECEIVED));
+            @Nullable Instant done = data.containsKey(DONE) ? Instant.parse(text(data, DONE)) : null;
+            return sendable(sender, body, link).map(uri -> new Held(new InboxMessage(key.readableKey().orElseThrow(),
+                    Inbox.messageId(key), blobId(content), sender, body, uri, received, done), false))
+                    .orElse(Held.FOREIGN);
+        } catch (IllegalArgumentException | DateTimeParseException _) {
+            // a key that holds no text or an instant that is none
+            return Held.UNREADABLE;
+        }
+    }
+
+    /**
+     * The link of a message a send makes; empty for a sender, a body or a link no send makes, a text that is no URI
+     * included. The store saves under no author that is no pseudonym.
+     */
+    private static Optional<URI> sendable(String sender, MessageBody body, String link) {
+        if (sender.length() > MAX_LENGTH || !StoreReferences.target(Inbox.COLLECTION, sender).isOk()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(new URI(link)).filter(target -> isSendable(body, target));
+        } catch (URISyntaxException _) {
             return Optional.empty();
         }
     }

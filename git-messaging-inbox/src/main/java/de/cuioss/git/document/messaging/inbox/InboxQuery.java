@@ -124,4 +124,14 @@ public record InboxQuery(String recipient, Status status, @Nullable Instant rece
         return ofStatus && (receivedAfter == null || message.received().isAfter(receivedAfter))
                 && (receivedBefore == null || message.received().isBefore(receivedBefore));
     }
+
+    /**
+     * Renders the type only, never a pseudonym (GDR-NFR-3).
+     *
+     * @return the rendering
+     */
+    @Override
+    public String toString() {
+        return "InboxQuery";
+    }
 }

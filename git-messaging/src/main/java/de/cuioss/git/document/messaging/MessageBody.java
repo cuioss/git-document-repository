@@ -78,12 +78,13 @@ public record MessageBody(String subject, String text, @Nullable DocumentLink li
     }
 
     /**
-     * Names the rule this body breaks.
+     * Names the rule this body breaks. {@link Messaging#send} asks it before it delivers anything, and a channel that
+     * keeps messages asks it for a body it reads back: no send has written a body that breaks a rule.
      *
      * @return the detail of the refusal, which names the rule and never a part of the body; empty for a body a send
      *         accepts
      */
-    Optional<String> refusal() {
+    public Optional<String> refusal() {
         if (link == null) {
             return Optional.of(NO_LINK);
         }

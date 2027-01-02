@@ -21,6 +21,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 
 import de.cuioss.git.document.store.StoreOutcome;
@@ -39,6 +41,9 @@ import de.cuioss.git.document.store.StoreResult;
  * delivers it (GDR-MSG-5). A map holds a key once, so a type has at most one channel; several types may name one
  * channel. Absent, no type has a channel.</li>
  * </ul>
+ * Every other key of the section is refused, so that a misspelt key does not leave its default in force. Only
+ * {@value #KEY_INBOX}, the section of {@code git-messaging-inbox}, is left to that module.
+ * <p>
  * Every refusal is {@link StoreOutcome#MALFORMED} with a detail naming the key and the rule, never a configured value
  * (GDR-NFR-3).
  *
@@ -61,12 +66,23 @@ Map<CommunicationType, String> channels) {
     /** The key of the mapping of communication types to channels. */
     static final String KEY_CHANNELS = "messaging.channels";
 
+    /** The key of the section {@code git-messaging-inbox} reads. */
+    static final String KEY_INBOX = "messaging.inbox";
+
+    /** The last segments of the keys the section holds. */
+    private static final Set<String> KNOWN = Set.of(leaf(KEY_LINK_TEMPLATE), leaf(KEY_FALLBACK), leaf(KEY_CHANNELS),
+            leaf(KEY_INBOX));
+
+    /** The form of an unknown key a detail names; another one, as of several lines, is refused unnamed. */
+    private static final Pattern NAMED = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
+
     /** The fallback chain of a configuration without {@value #KEY_FALLBACK}. */
     static final List<CommunicationType> DEFAULT_FALLBACK = List.of(CommunicationType.EMAIL,
             CommunicationType.INTERNAL);
 
     private static final String IS_MISSING = " is missing";
     private static final String IS_MALFORMED = " is malformed";
+    private static final String UNKNOWN_KEY = ": unknown key";
 
     /**
      * Copies the fallback chain and the mapping immutably, keeping their order.
@@ -86,7 +102,7 @@ Map<CommunicationType, String> channels) {
      *
      * @param configuration the root of the configuration, nested maps keyed by segment
      * @return {@link StoreOutcome#OK} with the section, or {@link StoreOutcome#MALFORMED} naming the key that is
-     *         missing or malformed
+     *         missing, malformed or unknown
      * @throws NullPointerException if {@code configuration} is {@code null}
      */
     static StoreResult<MessagingConfiguration> from(Map<String, ?> configuration) {
@@ -96,6 +112,14 @@ Map<CommunicationType, String> channels) {
         }
         if (!(configuration.get(SECTION) instanceof Map<?, ?> section)) {
             return malformed(SECTION + IS_MALFORMED);
+        }
+        for (Object key : section.keySet()) {
+            if (!(key instanceof String text)) {
+                return malformed(SECTION + UNKNOWN_KEY);
+            }
+            if (!KNOWN.contains(text)) {
+                return malformed((NAMED.matcher(text).matches() ? SECTION + "." + text : SECTION) + UNKNOWN_KEY);
+            }
         }
         var template = linkTemplate(section);
         if (!template.isOk()) {

@@ -41,7 +41,9 @@ import de.cuioss.git.document.core.GitTreeEdit;
 import de.cuioss.git.document.messaging.ChannelResult;
 import de.cuioss.git.document.messaging.Delivery;
 import de.cuioss.git.document.messaging.DeliveryReceipt;
+import de.cuioss.git.document.messaging.MessageBody;
 import de.cuioss.git.document.messaging.MessageChannel;
+import de.cuioss.git.document.messaging.inbox.MessageFile.Held;
 import de.cuioss.git.document.store.Attestation;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentCollection;
@@ -81,7 +83,8 @@ import org.jspecify.annotations.Nullable;
  * of a signing key source, or of an index contributor or a commit listener the application registered on the writer
  * propagates unchanged; after the last two the save is made all the same. A save whose push ends as
  * {@link GitOutcome#UNREACHABLE} or {@link GitOutcome#FAILED} may have reached the remote before the connection broke:
- * its message then arrives although it was reported as not delivered.
+ * its message then arrives although it was reported as not delivered, and a mark or a removal then holds although the
+ * call reported a failure.
  * <p>
  * An inbox may serve every thread. No detail, log message or rendering carries a subject, a text or a link.
  *
@@ -107,6 +110,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
 
     /** The detail of a delivery with a text above the bound. */
     static final String TOO_LONG = "inbox: the body or its link is longer than " + MessageFile.MAX_LENGTH + " characters";
+
+    /** The detail of a delivery with a body or a link no send makes, which no search would return. */
+    static final String NOT_SENT = "inbox: the body or its link is one no send makes";
 
     /** The detail of an operation on an inbox whose newest commits the store does not read (GDR-STORE-26). */
     public static final String HELD = "inbox: the store holds a branch back";
@@ -226,18 +232,6 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         return passOn(refusal);
     }
 
-    /**
-     * What the index holds of a message file.
-     *
-     * @param message the message, or {@code null} for a file that is no message, so a search reports it
-     */
-    private record Held(@Nullable InboxMessage message) {
-
-        boolean isUnreadable() {
-            return message == null;
-        }
-    }
-
     /** Reads one message file into the index. */
     private static final class Messages implements IndexContributor<Held> {
 
@@ -245,7 +239,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         public Held contribute(Document document) {
             // a file of the message under another name is reported like one that cannot be decoded
             byte[] content = document.files().get(MessageFile.path(document.key()));
-            return new Held(content == null ? null : MessageFile.decode(document.key(), content).orElse(null));
+            return content == null ? Held.UNREADABLE : MessageFile.read(document.key(), content);
         }
     }
 
@@ -263,14 +257,17 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * Delivers a message into the inbox of its recipient: one signed save under the pseudonym of the sender, carrying
      * the attestation of the send (GDR-INBOX-1).
      * <p>
+     * Only {@link de.cuioss.git.document.messaging.Messaging#send} calls this: an application that calls it itself
+     * bypasses the checks of a send, such as the lookup of the recipient.
+     * <p>
      * A delivery that is not made leaves nothing behind that a later one could deliver.
      *
      * @param delivery the delivery, of the form {@link Delivery.Internal}
      * @return a delivery made; {@link de.cuioss.git.document.messaging.MessagingOutcome#FAILED} for a delivery of
-     *         another form, a body with an unpaired surrogate, or a body or a link of more than 65,536 characters; or the
-     *         outcome of the store passed on
-     * @throws NullPointerException if {@code delivery} is {@code null} or its body holds no document link, which
-     *                              {@code Messaging.send} refuses
+     *         another form, a body with an unpaired surrogate, a body or a link of more than 65,536 characters, or a body
+     *         or a link {@code Messaging.send} never delivers ({@link MessageBody#refusal()},
+     *         {@link Delivery#linkRefusal}); or the outcome of the store passed on
+     * @throws NullPointerException if {@code delivery} is {@code null}
      */
     @Override
     public ChannelResult deliver(Delivery delivery) {
@@ -287,8 +284,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * @param delivery the delivery, of the form {@link Delivery.Internal}
      * @param receipt  the receipt of this call, confined to its thread
      * @return as {@link #deliver(Delivery)}
-     * @throws NullPointerException if an argument is {@code null} or the body holds no document link, which
-     *                              {@code Messaging.send} refuses
+     * @throws NullPointerException if an argument is {@code null}
      */
     @Override
     public ChannelResult deliver(Delivery delivery, DeliveryReceipt receipt) {
@@ -303,6 +299,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         }
         if (!MessageFile.isWithinBound(body, link)) {
             return ChannelResult.failed(TOO_LONG);
+        }
+        if (!MessageFile.isSendable(body, link)) {
+            return ChannelResult.failed(NOT_SENT);
         }
         StoreResult<DocumentKey> named = InboxWrites.newKey(COLLECTION, recipient);
         if (!named.isOk()) {
@@ -335,7 +334,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      *         {@value #STALE} while the index does not hold every branch at its tip, which it also does for a moment
      *         beside a running save or fetch, and when a refresh changed the index while the search asked; {@link StoreOutcome#MALFORMED} for a recipient that is no pseudonym, or
      *         for a file of the recipient that cannot be read as a message, the detail naming its id: the search then
-     *         returns no partial list
+     *         returns no partial list. A file whose sender, subject, text or link no send writes is left out
      * @throws NullPointerException if {@code query} is {@code null}
      */
     @Override
@@ -351,6 +350,9 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
         }
         List<InboxMessage> found = new ArrayList<>();
         for (Map.Entry<DocumentKey, Held> held : entries(published.get(), value(branch)).entrySet()) {
+            if (held.getValue().unsent()) {
+                continue;
+            }
             InboxMessage message = held.getValue().message();
             if (message == null) {
                 return unreadable(held.getKey());
@@ -375,13 +377,14 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * @param messageId   the id of the message ({@link InboxMessage#id()})
      * @param blobId      the blob id of the message the caller read ({@link InboxMessage#blobId()})
      * @return {@link StoreOutcome#OK} with the message as it is done, also for one that was done before;
-     *         {@link StoreOutcome#MALFORMED} for an id that is no ULID and for a file that cannot be read as a message;
+     *         {@link StoreOutcome#MALFORMED} for an id that is no ULID, and for a file that cannot be read as a message
+     *         or that no send writes;
      *         the passed-on {@link GitOutcome#NOT_FOUND} for a message the caller's inbox does not hold;
      *         {@link StoreOutcome#UNAVAILABLE} with the detail {@value #STALE} for one not found or found done while the
      *         index does not hold every branch at its tip; {@link StoreOutcome#REFUSED} with the detail {@value #HELD}
      *         for one not found while the store holds the inbox back; the passed-on {@link GitOutcome#CONFLICT} for a message that changed
-     *         or was removed since it was read; or the
-     *         non-success of the person directory, the fetch or the save, nothing being marked
+     *         or was removed since it was read; or the non-success of the person directory, the fetch or the save. The
+     *         class description tells what holds for a push that broke off
      * @throws NullPointerException if an argument is {@code null}
      */
     public StoreResult<InboxMessage> markDone(Caller caller, Attestation attestation, String messageId,
@@ -466,7 +469,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
     /**
      * Removes every message marked done {@code messaging.inbox.retention} ago or earlier, one signed save per inbox
      * that holds such a message (GDR-INBOX-4). The period is added to the instant a message was marked done, in UTC. An
-     * open message is never removed, and neither is a file that cannot be read as a message.
+     * open message is never removed, and neither is a file that cannot be read as a message or that no send writes.
      * <p>
      * The application calls it as often as it wants the retention enforced; the library schedules nothing. Two instances
      * may run it at the same time.
@@ -509,7 +512,7 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
                 }
             }
         }
-        long unreadable = inboxes.values().stream().flatMap(inbox -> inbox.values().stream()).filter(Held::isUnreadable)
+        long unreadable = inboxes.values().stream().flatMap(inbox -> inbox.values().stream()).filter(Held::isNoMessage)
                 .count();
         if (unreadable > 0) {
             LOGGER.warn(GitMessagingInboxLogMessages.WARN.UNREADABLE_KEPT, unreadable);
@@ -579,7 +582,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
      * @param recipient   the pseudonym of the person
      * @return {@link StoreOutcome#OK} with the number of files removed, {@code 0} for a person without messages;
      *         {@link StoreOutcome#MALFORMED} for a text that is no pseudonym; {@link StoreOutcome#REFUSED} with the detail
-     *         {@value #HELD} while the store holds the inbox back; or the non-success of the person directory, the fetch or the save, nothing being removed
+     *         {@value #HELD} while the store holds the inbox back; or the non-success of the person directory, the fetch or
+     *         the save. The class description tells what holds for a push that broke off
      * @throws NullPointerException if an argument is {@code null}
      */
     public StoreResult<Integer> erase(Caller caller, Attestation attestation, String recipient) {
@@ -612,7 +616,8 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
     /**
      * Writes the open messages into a new repository, for a rotation of {@code persons} (GDR-INBOX-8): one signed root
      * commit per inbox that holds an open message, on the branch of the same name. A done message is not carried, also
-     * one within its retention.
+     * one within its retention, and neither is a file whose sender, subject, text or link
+     * no send writes.
      * <p>
      * The application stops its writes first and writes the person entries into the new repository, since the store
      * resolves the caller through the directory of {@code target}. An inbox the new repository already holds is not
@@ -674,10 +679,10 @@ public final class Inbox implements MessageChannel, Finder<InboxMessage, InboxQu
             List<InboxMessage> messages = new ArrayList<>();
             for (Map.Entry<DocumentKey, Held> held : inbox.getValue().entrySet()) {
                 InboxMessage message = held.getValue().message();
-                if (message == null) {
+                if (message == null && !held.getValue().unsent()) {
                     return unreadable(held.getKey());
                 }
-                if (!message.isDone()) {
+                if (message != null && !message.isDone()) {
                     messages.add(message);
                 }
             }

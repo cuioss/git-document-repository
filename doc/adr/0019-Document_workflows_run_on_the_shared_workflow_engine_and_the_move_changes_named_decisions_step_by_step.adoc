@@ -303,7 +303,7 @@ What each earlier decision becomes:
 |5
 
 |ADR-0014, D16: assignment to a person is deferred
-|replaced in its first half: a stored task names a person. Attachments to a message stay deferred.
+|replaced in its first half: a stored task names a person. Attachments to a message are wanted; no module offers them.
 |5
 
 |ADR-0014, the rejected alternative _Stored tasks_

@@ -29,9 +29,13 @@ import java.util.logging.LogRecord;
 
 import de.cuioss.git.document.messaging.Delivery;
 import de.cuioss.git.document.messaging.MessageBody;
+import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.Membership;
 import de.cuioss.git.document.store.StoreOutcome;
+import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.store.TypedLink;
 import de.cuioss.git.document.store.TypedLink.DocumentLink;
+import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.DistinctTextGenerator;
 import de.cuioss.git.document.testing.GitGenerators;
 import de.cuioss.git.document.testing.LocalRemote;
@@ -130,6 +134,52 @@ class InboxSecretsTest {
                     () -> assertEquals(List.of(), produced.stream()
                             .filter(text -> text.contains(DistinctTextGenerator.MARKER)).toList()));
         }
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: no content of a message reaches a commit message, a detail or a log through a rotation")
+    void keepsContentOutOfARotation(@Remote LocalRemote old, @Remote LocalRemote rotated) throws Exception {
+        var recipient = pseudonym();
+        var body = secretBody();
+        try (var from = open(old, temp);var to = open(rotated, temp)) {
+            assertTrue(from.inbox().deliver(secretDelivery(recipient, body)).isDelivered());
+            to.signing().refuseNext();
+            var refused = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+            var carried = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+            // the old inbox holds a message the new one misses
+            assertTrue(from.inbox().deliver(secretDelivery(recipient, secretBody())).isDelivered());
+            var differs = from.inbox().carryOpen(caller(pseudonym()), attestation(), to.writer());
+            produced.addAll(List.of(String.valueOf(refused), String.valueOf(carried), String.valueOf(differs)));
+            collectLogs();
+            collectCommits(rotated);
+
+            assertAll(
+                    () -> assertEquals(StoreOutcome.REFUSED, refused.outcome()),
+                    () -> assertEquals(StoreResult.ok(1), carried),
+                    () -> assertEquals(StoreResult.of(StoreOutcome.REFUSED, Inbox.TARGET_DIFFERS), differs),
+                    () -> assertEquals(List.of(body), value(to.inbox().find(InboxQuery.of(recipient))).stream()
+                            .map(InboxMessage::body).toList(), "the new repository holds the secrets"),
+                    () -> assertTrue(produced.stream().anyMatch(text -> text.startsWith("Carry the open messages")),
+                            "the commit is read"),
+                    () -> assertEquals(List.of(), produced.stream()
+                            .filter(text -> text.contains(DistinctTextGenerator.MARKER)).toList()));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-NFR-3: a query and a task render no pseudonym")
+    void rendersNoPseudonym() {
+        var person = pseudonym();
+        var query = InboxQuery.of(person);
+        var tasks = TaskQuery.person(person);
+        var task = new WorkflowTask(document(), new DocumentKey(Inbox.COLLECTION, person + "/" + Ulid.next()), word(),
+                new Membership(word(), word()), List.of(person));
+
+        assertAll(
+                () -> assertEquals(person, query.recipient(), "the query holds the pseudonym"),
+                () -> assertFalse(query.toString().contains(person)),
+                () -> assertFalse(tasks.toString().contains(person)),
+                () -> assertFalse(task.toString().contains(person)));
     }
 
     @Test

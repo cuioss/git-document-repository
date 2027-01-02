@@ -35,6 +35,8 @@ Design: xref:../../git-messaging-inbox/doc/design.adoc#GDR-INBOX-1[GDR-INBOX-1].
 
 * A recipient's messages must be read through a `find` call over an inbox query record
   (xref:../adr/0010-Every_search_above_git-core_is_a_find_call_over_a_query_record_and_a_lookup_by_key_returns_one_result.adoc[ADR-0010]).
+* A file whose sender, subject, text or link no send writes must be returned by no search. It must stop no other
+  message of that inbox.
 
 Source: xref:../adr/0014-Messaging_is_a_sending_API_with_a_channel_SPI_and_a_local_inbox_kept_per_recipient_in_Git.adoc[ADR-0014],
 D10.

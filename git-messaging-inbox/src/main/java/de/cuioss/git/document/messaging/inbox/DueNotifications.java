@@ -101,13 +101,22 @@ public final class DueNotifications implements Finder<DueNotification, DueQuery>
     @Override
     public StoreResult<List<DueNotification>> find(DueQuery query) {
         Objects.requireNonNull(query, "query");
+        return find(query, index.view());
+    }
+
+    /**
+     * Returns the deadlines that became due in the window, each dated from the commit a view holds of its document.
+     *
+     * @param query the window
+     * @param view  the published index, read before the search: a match the search reads from a newer one is refused
+     * @return the result of {@link #find(DueQuery)}
+     */
+    StoreResult<List<DueNotification>> find(DueQuery query, StoreIndex.View<DocumentEntry> view) {
         if (query.since().isAfter(query.until())) {
             return StoreResult.of(StoreOutcome.MALFORMED, INVERTED);
         }
         DocumentQuery due = DocumentQuery.all().withDueAtOrBefore(query.until());
         @Nullable String kind = query.kind();
-        // the commit of each match is read from this index, so a match the search read from a newer one is refused
-        StoreIndex.View<DocumentEntry> view = index.view();
         StoreResult<List<DocumentIndex.Hit>> hits = documents.find(kind == null ? due : due.withKind(kind));
         if (!hits.isOk()) {
             return Inbox.passOn(hits);

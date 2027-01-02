@@ -106,7 +106,8 @@ public final class Messaging {
      * @param persons       the active person directory, which resolves the sender and every recipient
      * @param channels      the candidate channels
      * @return {@link MessagingOutcome#OK} with the messaging; or the passed-on {@link StoreOutcome#MALFORMED} with a
-     *         detail naming the key that is missing or malformed, never its value, or naming the channel interface for a
+     *         detail naming the key that is missing, malformed or unknown, never its value, or naming the channel
+     *         interface for a
      *         candidate whose id cannot be read ({@code MessageChannel: a provider id cannot be read}) and the mapping
      *         key whose id no candidate or more than one candidate carries
      *         ({@code MessageChannel: no provider with the id of messaging.channels.<type>})

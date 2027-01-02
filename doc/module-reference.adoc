@@ -553,17 +553,20 @@ Package `de.cuioss.git.document.messaging`. Results: `MessagingOutcome`, `Messag
 `GitMessagingLogMessages`. `Messaging.open` reads the section `messaging` (`link-template`, `fallback`, `channels`,
 through the package-private `MessagingConfiguration` and `LinkTemplate`), takes the active `PersonDirectory` and the
 candidate channels, or loads them through `ServiceLoader`, and refuses a mapped channel id that no candidate or more
-than one carries as `MALFORMED`. `+Messaging.send(sender, attestation, recipients, body, types...)+` checks the
-`MessageBody` (a one-line subject, a text, together at most 64 KiB, and a `TypedLink.DocumentLink`), resolves the
-sender and every recipient through the directory and returns one `DeliveryReport` per recipient and
+than one carries as `MALFORMED`. So it does a key of the section it does not know, naming it; `inbox` is the section of
+`git-messaging-inbox`. A link is absolute and hierarchical and holds no user information. With `http` and `https` it
+names a host; the schemes `javascript`, `vbscript` and `data` are refused (`Delivery.linkRefusal`).
+`+Messaging.send(sender, attestation, recipients, body, types...)+` checks the `MessageBody` (a one-line subject, a
+text, together at most 64 KiB, and a `TypedLink.DocumentLink`), resolves the sender and every recipient through the
+directory and returns one `DeliveryReport` per recipient and
 `CommunicationType` (`INTERNAL`, `EMAIL`, or an id of the catalog). The package-private `Dispatch` serves a recipient
 in two passes: the direct deliveries, then the fallback along `messaging.fallback` (default `email`, `internal`; an
-empty list turns it off). A recipient receives at most one delivery per channel; a second one is `DROPPED`. A failed
-channel never falls back, and nothing is retried. The SPI is `MessageChannel` (`id`, `deliver`): it receives the
-sealed `Delivery`, an `Internal` with the sender's `Caller` and the `Attestation` for the type `internal`, an
-`External` with pseudonyms and one address for every other type, and returns a `ChannelResult` (`DELIVERED`, `FAILED`,
-`UNAVAILABLE` or a store outcome passed on). `send` catches nothing: an exception of a channel propagates, and a
-`SendReceipt`, passed to an overload of `send`, holds the reports known by then. `send` calls
+empty list turns it off). A recipient receives at most one delivery per channel; a second one is `DROPPED`, also after a
+failed one. A failed channel never falls back, and nothing is retried. The SPI is `MessageChannel` (`id`, `deliver`): it
+receives the sealed `Delivery`, an `Internal` with the sender's `Caller` and the `Attestation` for the type `internal`,
+an `External` with pseudonyms and one address for every other type, and returns a `ChannelResult` (`DELIVERED`,
+`FAILED`, `UNAVAILABLE` or a store outcome passed on). `send` catches nothing: an exception of a channel propagates, and
+a `SendReceipt`, passed to an overload of `send`, holds the reports known by then. `send` calls
 `deliver(Delivery, DeliveryReceipt)`, whose default calls `deliver(Delivery)`: a channel that may throw after its
 delivery is made records it there (`DeliveryReceipt.recordMade()`), and the `SendReceipt` then reports that delivery
 beside the exception. The module ships no channel; the
@@ -583,13 +586,16 @@ which starts empty; the collection `inbox` is of the kind `PER_KEY`. Every write
 carries what a failed one left. A delivery saves with a `SaveReceipt`: when a listener or an index contributor throws
 after the save, the `Inbox` records the delivery as made and the `SendReceipt` of the send reports it. `Inbox` is the `Finder` of messages over `InboxQuery` (recipient, status, received after
 and before), oldest first, from a `StoreIndex` it owns: a stale index, or one a refresh changed while the search asked, is `UNAVAILABLE`, as it is while the reference file of an inbox is no reference and while an inbox is missing from the clone because the open could not check it (`StoreWriter.takenOut()`), which no call answers as an inbox without messages; each call fetches the branches it uses alone (`markDone` and `erase` one inbox, `expire` and `carryOpen` every inbox, those missing included) and ends as `FAILED` at a fault of one of them only, a file that is no message fails
-the searches of its recipient as `MALFORMED` naming its id. `markDone` takes the blob id the caller read, serves the
-caller's own inbox only, and is `OK` without a write for a message already done. `expire(caller, attestation, now)`
-(`messaging.inbox.retention`, default `P90D`, counted from done; one save per inbox, open messages and unreadable files
-kept), `erase(caller, attestation, recipient)` and `carryOpen(caller, attestation, target)` (a rotation: one signed root
-commit per recipient with its open messages, repeatable, refused as a whole while a file cannot be read; an inbox the
-target already holds must hold exactly the open messages of its recipient, by message id, else the call is `REFUSED`
-naming no recipient, an inbox of either repository whose reference file is no reference ends the call as `FAILED`,
+the searches of its recipient as `MALFORMED` naming its id. A file in the form of a message whose sender, body or link
+no send writes is left out of every search (`MessageBody.refusal()`, `Delivery.linkRefusal`). `deliver` refuses such a
+body or link as `FAILED`. `markDone` takes the blob id the caller read, serves the caller's own inbox only, and is `OK`
+without a write for a message already done. `expire(caller, attestation, now)` (`messaging.inbox.retention`, default
+`P90D`, counted from done; one save per inbox, open messages and files that are no message kept), `erase(caller,
+attestation, recipient)` and `carryOpen(caller, attestation, target)` (a rotation: one signed root commit per recipient
+with its open messages, repeatable, refused as a whole while a file cannot be read, without the files no send writes and
+those of a name that is no message id; an inbox the target already holds must hold exactly the open messages of its
+recipient, by message id, else the call is `REFUSED` naming no recipient, an inbox of either repository whose reference
+file is no reference ends the call as `FAILED`,
 and a second writer over the remote of the inbox is `MALFORMED`) are the
 application's to call; the module schedules nothing. The removals decide on every attempt from the files at the tip
 (package-private `Removal`). `WorkflowTasks` finds the documents whose state names a role with `notify`, with the holders

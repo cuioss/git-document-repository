@@ -36,6 +36,8 @@ The module settles the following points itself:
 
 * *The library entry of an unreadable file is empty, not absent.* A search then reports the file instead of leaving a
   message out, and the retention can count it.
+* *A file no send writes is left out of the searches, not reported by them.* So a pushed file with such a link does not
+  stop the other messages (<<GDR-INBOX-2>>). An unreadable file still does.
 * *A search returns the oldest message first*, by the instant it was received and then by id.
 * *Marking a done message done again is `OK`* and writes nothing. The recipient reached what the call asks for.
 * *A run of the retention goes on after one inbox failed.* It returns the first failure at its end. It stops only when
@@ -100,11 +102,35 @@ Source: `MessageFileTest.isStable`.
   leaves it as it is.
 * *`received` and `done`* are instants with the precision of a millisecond. `done` is absent for an open message.
 * *A text with an unpaired surrogate* has no UTF-8 form. Such a body is refused as `FAILED` before anything is written.
+* *A body or a link no send makes* is refused as `FAILED` as well, by `MessageBody.refusal()` and
+  `Delivery.linkRefusal` of `git-messaging`. No search would return its file.
 * *A body, a typed link or a filled link of more than 65,536 characters* is refused the same way, and a file that holds one
   is no message. So the codec can always write and read a message, also with the key `done` added.
 
 A file with a missing or malformed key is no message, and neither is one with another suffix or in a directory of the
 id. The searches of its recipient report it (<<GDR-INBOX-2>>).
+
+`MessageFile.read` tells three cases apart:
+
+[cols="2,3"]
+|===
+|Case |Answer
+
+|a message |searches return it
+|an unreadable file: a key is missing or malformed |it may be a message, so the searches of
+its recipient report it
+|a foreign file: it has the form of a message, and its sender, subject, text or link is one no send writes,
+one above the bound included |no send wrote it as it stands, so searches leave it out. It may be a message somebody
+changed by a push
+|===
+
+The sender is held to the form of a pseudonym, since the store saves under no other author. The body is held to
+`MessageBody.refusal()` and the link to `Delivery.linkRefusal`, the rules every send meets
+(xref:../../git-messaging/doc/design.adoc#GDR-MSG-4[design of GDR-MSG-4]). A link that is no URI is foreign too. So a
+pushed file with a `javascript:` link reaches no recipient and stops no other message.
+
+*A file of another name.* A file whose name is no ULID in upper case belongs to no document of the store, so the index
+does not hold it. No search, no retention and no rotation sees it. Only `Inbox.erase` removes it.
 
 === The delivery
 
@@ -165,9 +191,11 @@ index lists the branches of the clone also when the fetch moved nothing, and is 
 |`UNAVAILABLE`, `inbox: the index is stale`, never an inbox without the message
 |the recipient is no pseudonym a branch can be named by |`MALFORMED`, `recipient: invalid`
 |a file of the recipient is no message |`MALFORMED`, `inbox: <ulid>: the file cannot be read as a message`
+|a file of the recipient is one no send writes (<<GDR-INBOX-1>>) |`OK`, without the file
 |===
 
-A search never returns a partial list. A file that is no message fails the searches of its own recipient only.
+A search never leaves out a file it cannot read: it reports it. A file that cannot be read fails the searches of its own
+recipient only.
 
 Test: `InboxQueryTest`.
 
@@ -223,8 +251,8 @@ and one with a negative part are `MALFORMED`. Every other key of the section `me
 
 `Inbox.expire(caller, attestation, now)` fetches and removes every message whose `done` instant plus the retention,
 added in UTC, is not after `now`. It makes one save per inbox that holds such a message. An open message is never
-removed, and neither is a file that is no message; those are counted in `GIT_MESSAGING_INBOX-103`. A retention that
-leaves the range of the calendar never ends.
+removed, and neither is a file that is no message, one no send writes included; those are counted in
+`GIT_MESSAGING_INBOX-103`. A retention that leaves the range of the calendar never ends.
 
 A run over a stale index removes what the index knows and returns `UNAVAILABLE`, since an expired message may be left.
 While the store holds an inbox back (xref:../../git-store/doc/design.adoc#GDR-STORE-26[`git-store`, GDR-STORE-26]), the
@@ -320,7 +348,8 @@ which it applies
 `DocumentHistory` finds that save. It reads the versions of the document from the indexed commit backwards, each into
 the entry the index would hold of it. The run of versions ends at the first one in another state, with the condition of
 the deadline not holding, with its `met-by` field set, or with another value of its date field. The commits are read in
-pages that double from 16, so a document with few versions costs few reads.
+pages that double from 16. A page walks the commits of the branch, those of other documents included. So the cost of a
+search is the number of due documents times the commits their branches reach.
 
 A deadline that was met before the search ran, or whose document left its state, is not reported, whatever its due
 instant. An application that must notice each one searches more often than its deadlines are met.
@@ -352,8 +381,10 @@ Requirement: xref:../../doc/requirements/git-messaging-inbox.adoc#GDR-INBOX-8[GD
 inbox with an open message becomes one save there. The branch starts empty in the new repository, so that save is a
 signed root commit holding the open messages and nothing else. Ids, contents and instants stay.
 
-* *It writes nothing when it cannot read everything.* A file that is no message may be an open one, so it refuses the
-  whole call as `MALFORMED`, naming the id.
+* *It writes nothing when it cannot read a file of the index.* A file that cannot be read as a message may be an open
+  one. It refuses the whole call as `MALFORMED`, naming the id.
+* *It leaves two kinds of file behind without a word.* One is a file no send writes. The other is a file of another
+  name, which the index does not hold (<<GDR-INBOX-1>>).
 * *It writes nothing while the store holds an inbox back.* The clone would show a part of the messages only, so the call
   is `REFUSED`.
 * *It can be repeated.* An inbox that has a branch in the new repository is not written again. A call that ended early
@@ -441,6 +472,7 @@ The subject, the text and the link of a message are personal data. They lie in t
 * a detail names a rule, or a message by its ULID;
 * `InboxMessage.toString()` renders the id and the status; `DueNotification.toString()` renders no due instant, which
   may be a value of the document;
+* `InboxQuery`, `TaskQuery` and `WorkflowTask` render their type only, never a pseudonym;
 * a log message of the module names a count, a period or an outcome.
 
 The pseudonym of the recipient is part of the branch name and the path, that of the author part of the commit, as in
@@ -470,8 +502,8 @@ of 2026-12-07 (`AGENTS.md`, _Conventions_) requires. It catches an exception by 
 |Site |Caught |Result
 
 |`InboxConfiguration` |`DateTimeParseException`, `ArithmeticException` of `Period.parse` |`MALFORMED`, naming the key
-|`MessageFile.decode` |`IllegalArgumentException`, `URISyntaxException`, `DateTimeParseException` of a value of the file
-|no message; the searches report the file
+|`MessageFile.read` |`IllegalArgumentException`, `URISyntaxException`, `DateTimeParseException` of a value of the file
+|no message; the searches report the file, or leave it out when its link is no URI
 |`Inbox.expire` |`DateTimeException`, `ArithmeticException` of adding the retention |the message is not expired
 |`OpenMessages.hasBranch` |`IOException` of reading a reference of the clone |passed-on `FAILED`, naming the class
 |`DocumentHistory` |`IOException` of reading the clone |`UNAVAILABLE`, naming the document
@@ -483,7 +515,7 @@ What propagates, and to whom:
   are its `IllegalArgumentException`.
 * *An exception of the application's code.* One of the `Attestation`, the person directory, the signing key source, an
   index contributor or a commit listener leaves the operation unchanged. After the last two the save is made all the
-  same (xref:../../git-store/doc/usage.adoc#_read_what_a_save_or_finalize_wrote_also_when_it_throws[Using
+  same (xref:../../git-store/doc/usage.adoc#_read_what_a_save_or_finalize_wrote[Using
   `git-store`]). For a delivery, `Messaging.send` reports that save in its `SendReceipt` (<<GDR-INBOX-1>>). `markDone`,
   `expire`, `erase` and `carryOpen` give no such report: each decides from the files at the tip, so the application
   calls it again.

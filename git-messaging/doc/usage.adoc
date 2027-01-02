@@ -50,6 +50,7 @@ The configuration keys form the section `messaging` of the parsed configuration 
 
 |`messaging.link-template` |yes |The template of the link to a document, such as
 `https://app.example/{alias}/{kind}/{id}`. It must hold `{id}` and give an absolute link without user information.
+With `http` or `https` it names a host, and the schemes `javascript`, `vbscript` and `data` are refused.
 Its placeholders lie in the path, the query or the fragment, and every `%` starts an escape of two hexadecimal digits.
 The optional `{parts}` takes the pairs `/<name>/<id>` a link holds after its document
 |`messaging.fallback` |no |A list of ids of communication types, tried in this order for a recipient without a contact
@@ -57,6 +58,10 @@ of a requested type. Default: `email`, then `internal`. An empty list turns the 
 |`messaging.channels` |no |A map from the id of a communication type to the id of the channel that delivers it. Several
 types may name one channel
 |===
+
+`Messaging.open` refuses every other key of the section as `MALFORMED` and names it, so a misspelt key never leaves a
+default in force. The one exception is `messaging.inbox`, the section of
+xref:../../git-messaging-inbox/doc/usage.adoc#_setup[`git-messaging-inbox`].
 
 [source,yaml]
 ----
@@ -152,7 +157,7 @@ The fallback is an attempt, so read the report:
 * The requested type needs a mapped channel. Without one the report is `NO_CHANNEL`, and no fallback runs.
 * A step of the chain is tried only when it has a mapped channel and, unless it is `internal`, the recipient has a
   contact of it. A chain without such a step is `NO_ADDRESS`.
-* A step whose channel already serves the recipient ends the chain as `DROPPED`.
+* A step whose channel was already called for the recipient ends the chain as `DROPPED`.
 
 Set `messaging.fallback: []` to turn the fallback off. The report is then `NO_ADDRESS`
 (`MessagingFallbackTest.emptyFallbackTurnsItOff`).
@@ -213,9 +218,9 @@ already reports a delivery over:
 |Outcome of a call |When |Handling
 
 |`OK` |`open` built the messaging; `send` ran |Read the value: the messaging, or the reports.
-|passed-on `MALFORMED` |`open`: a key of the section is missing or malformed, or a mapped channel id is carried by no
-channel or by several. `send`: no type, or a body that breaks a rule |The detail names the key, the channel interface
-or the rule, never a value. Correct the configuration or the call.
+|passed-on `MALFORMED` |`open`: a key of the section is missing, malformed or unknown, or a mapped channel id is carried
+by no channel or by several. `send`: no type, or a body that breaks a rule |The detail names the key, the channel
+interface or the rule, never a value. Correct the configuration or the call.
 |passed-on `CONFLICT` |`send`: the sender expects another pseudonym than the directory answers
 (`Caller.IDENTITY_CHANGED`) |As for a write of `git-store`: the identity changed since the application resolved it.
 |another outcome passed on |`send`: the person directory gave the sender no pseudonym |The directory's outcome and
@@ -230,7 +235,8 @@ A `DeliveryReport` carries the outcome of one delivery:
 
 |`DELIVERED` |the channel of the requested type made the delivery |the requested type
 |`DELIVERED_BY_FALLBACK` |a channel of `messaging.fallback` made it |the type of the chain
-|`DROPPED` |the channel already serves the recipient in this send |the type whose delivery uses the channel
+|`DROPPED` |the channel was already called for this recipient in this send; the report of the used type tells whether
+the recipient was reached |the type the channel was called with
 |`NO_ADDRESS` |no contact of the requested type, and the fallback is off or reached none |-
 |`NO_CHANNEL` |`messaging.channels` maps the requested type to no channel |-
 |`UNKNOWN_RECIPIENT` |a former member, or a pseudonym without an entry |-
@@ -262,7 +268,7 @@ git-messaging].
 == Known gaps
 
 * No channel is shipped. The channel of `internal` is that of xref:../../git-messaging-inbox/README.adoc[`git-messaging-inbox`].
-* No attachments (xref:../../doc/concepts/messaging.adoc#_open_questions[Messaging, Open Questions]).
+* No attachments; they are wanted (xref:../../doc/concepts/messaging.adoc#_open_questions[Messaging, Open Questions]).
 * No retry and no schedule: a failed delivery stays failed until the application sends again.
 * A send to many recipients is not parallel and has no deadline of its own; a slow channel delays the recipients after
   it.

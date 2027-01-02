@@ -32,6 +32,7 @@ import java.util.stream.Stream;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreResult;
 import de.cuioss.git.document.testing.GitGenerators;
+import de.cuioss.test.generator.junit.EnableGeneratorController;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,11 +41,12 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * The section {@code messaging} of the configuration (GDR-MSG-4, GDR-MSG-5, GDR-MSG-6): its three keys, their defaults
+ * The section {@code messaging} of the configuration (GDR-MSG-4, GDR-MSG-5, GDR-MSG-6): its keys, their defaults
  * and every refusal, each {@link StoreOutcome#MALFORMED} with a detail naming the key and never a configured value.
  * <p>
  * The keys and the details are the contract and therefore literals.
  */
+@EnableGeneratorController
 @DisplayName("MessagingConfiguration (GDR-MSG-4, GDR-MSG-5, GDR-MSG-6)")
 class MessagingConfigurationTest {
 
@@ -108,6 +110,14 @@ class MessagingConfigurationTest {
                         () -> mapped.put(CommunicationType.EMAIL, "mail"), "immutable"));
     }
 
+    @Test
+    @DisplayName("GDR-MSG-6: the section inbox of git-messaging-inbox is no unknown key")
+    void acceptsTheSectionOfTheInbox() {
+        var configuration = read(section("inbox", Map.of("retention", "P30D")));
+
+        assertEquals(MessagingConfiguration.DEFAULT_FALLBACK, configuration.fallback());
+    }
+
     static Stream<Arguments> refused() {
         String secret = GitGenerators.distinctTexts().next();
         return Stream.of(
@@ -122,6 +132,14 @@ class MessagingConfigurationTest {
                 Arguments.of("a template without an absolute link",
                         Map.of("messaging", Map.of("link-template", "/" + secret + "/{id}")),
                         "messaging.link-template: not an absolute link"),
+                Arguments.of("a misspelt fallback", Map.of("messaging", section("falback", List.of())),
+                        "messaging.falback: unknown key"),
+                Arguments.of("a misspelt template", Map.of("messaging", Map.of("link-templat", secret)),
+                        "messaging.link-templat: unknown key"),
+                Arguments.of("an unknown key of more than one line",
+                        Map.of("messaging", section(secret + "\n", List.of())), "messaging: unknown key"),
+                Arguments.of("a key that is no text", Map.of("messaging", Map.of(7, "email")),
+                        "messaging: unknown key"),
                 Arguments.of("a fallback that is no list", Map.of("messaging", section("fallback", secret)),
                         "messaging.fallback is malformed"),
                 Arguments.of("a fallback entry that is no text",
