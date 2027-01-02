@@ -290,10 +290,10 @@ final class DocumentFixtures {
         /** Saves a version while the review the state {@code review} calls is open. */
         Versions saveInReview(Instant at, String text) throws IOException {
             status = bytes("""
-                    unit: document.review@1
+                    unit: default@1
                     state: asked
                     calls:
-                      - unit: default@1
+                      - unit: document.review@1
                         entry: review
                         state: review
                         args:

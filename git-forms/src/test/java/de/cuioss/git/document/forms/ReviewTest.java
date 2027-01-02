@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -56,8 +57,10 @@ import de.cuioss.git.document.forms.PossibleTransitions.Reason;
 import de.cuioss.git.document.forms.ReviewRecord.Verdict;
 import de.cuioss.git.document.store.Caller;
 import de.cuioss.git.document.store.DocumentKey;
+import de.cuioss.git.document.store.StoreIndex;
 import de.cuioss.git.document.store.StoreOutcome;
 import de.cuioss.git.document.store.StoreReferences;
+import de.cuioss.git.document.store.Ulid;
 import de.cuioss.git.document.testing.LocalRemote;
 import de.cuioss.git.document.testing.Remote;
 import de.cuioss.test.juli.TestLogLevel;
@@ -428,6 +431,7 @@ class ReviewTest {
             assertAll(
                     () -> assertEquals("review", inReview, "the state the unit of the kind names"),
                     () -> assertFalse(String.valueOf(output).contains("asked"), "no state of the review in the output"),
+                    () -> assertTrue(String.valueOf(output).contains("State: review"), "the state of the document"),
                     () -> assertEquals("draft", withdrawn, "back to editing"),
                     () -> assertEquals(1, reviews(fixture, key).size(), "an approval of an unchanged revision stays"));
         }
@@ -460,6 +464,156 @@ class ReviewTest {
                     () -> assertEquals(SAVED_CONTENT, byEditor, "who reopened is an editor"),
                     () -> assertEquals(2, version(act(fixture, REVIEWER, key, "finalize")),
                             "the editor of the first version approves the second"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a document reopened after a finalize that made no version needs approvals of its own,"
+            + " also for the same content")
+    void reopenedAfterAnUnfinishedFinalize(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        // submit, changes, save, approve and the save of the finalize are signed, the version commit is not
+        var signing = new TestSigning(5);
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, perDocumentDefinition(IntegrityFixtures.workflow(
+                     REVIEWED.replace("approvals = 2", "approvals = 1"))), signing)) {
+            submitted(fixture, key);
+            performed(act(fixture, THIRD, key, "changes"));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, "Changed.\n"))));
+            performed(act(fixture, REVIEWER, key, "approve"));
+            var unfinished = act(fixture, AUTHOR, key, "finalize");
+            signing.allowEvery();
+
+            performed(perform(fixture, AUTHOR, key, "save"));
+            var left = reviews(fixture, key).stream().map(ReviewRecord::verdict).toList();
+            performed(perform(fixture, AUTHOR, key, "submit"));
+            var unapproved = act(fixture, AUTHOR, key, "finalize");
+            performed(act(fixture, REVIEWER, key, "approve"));
+
+            assertAll(
+                    () -> assertEquals(new FormsResult.PassedOn(StoreOutcome.REFUSED), unfinished.outcome(),
+                            "the finalize fails after its save"),
+                    () -> assertEquals(List.of(Verdict.CHANGES), left, "the approval ends, the request is kept"),
+                    () -> assertEquals(APPROVALS_MISSING, unapproved, "the former approval does not count"),
+                    () -> assertEquals(1, version(act(fixture, AUTHOR, key, "finalize")), "approved anew"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a finalize is performed on a clone that is behind the approval of another instance")
+    void approvalOfAnotherInstance(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var key = document();
+        var elsewhere = Files.createDirectory(temp.resolve("elsewhere"));
+        try (var fixture = open(remote, 1); var other = IntegrityFixtures.open(elsewhere, remote,
+                IntegrityFixtures.REVIEWED_ONCE)) {
+            submitted(fixture, key);
+            value(other.writer().fetch());
+            performed(act(other, REVIEWER, key, "approve"));
+
+            var finalized = act(fixture, AUTHOR, key, "finalize");
+
+            assertEquals(1, version(finalized), "the approval is fetched before the finalize is refused");
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a finalize that changes the content is refused while a request for changes of any"
+            + " revision stands, since it may restore that one")
+    void finalizeRestoringRequestedContent(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        try (var fixture = open(remote, 0)) {
+            submitted(fixture, key);
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, "First.\n"))));
+            performed(act(fixture, REVIEWER, key, "changes"));
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(summary(key, "Second.\n"))));
+
+            var restored = fixture.perform(AUTHOR, ATTESTATION, key, "finalize", List.of(summary(key, "First.\n")));
+
+            assertAll(
+                    () -> assertEquals(CHANGES_REQUESTED, restored, "the content changes are requested of"),
+                    () -> assertEquals(1, version(act(fixture, AUTHOR, key, "finalize")), "the saved content"));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: a file that is no verdict stops a verdict and a finalize, and no save and no way back")
+    void unreadableVerdict(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        try (var fixture = open(remote, 1)) {
+            submitted(fixture, key);
+            Map<String, byte[]> files = new LinkedHashMap<>();
+            files(remote.repository(), StoreReferences.target(key))
+                    .forEach((path, text) -> files.put(path, bytes(text)));
+            files.put(directory(key) + "gdr/reviews/" + Ulid.next() + ".yaml", bytes("by: [\n"));
+            commit(remote.repository(), StoreReferences.target(key), files,
+                    Objects.requireNonNull(tip(remote.repository(), StoreReferences.target(key))));
+            value(fixture.writer().fetch());
+
+            var approved = act(fixture, REVIEWER, key, "approve");
+            var finalized = act(fixture, AUTHOR, key, "finalize");
+
+            var malformed = new FormsResult.PassedOn(StoreOutcome.MALFORMED);
+            assertAll(
+                    () -> assertEquals(malformed, approved.outcome(), "a verdict"),
+                    () -> assertEquals(malformed, finalized.outcome(), "a finalize"),
+                    () -> performed(fixture.perform(AUTHOR, ATTESTATION, key, "save",
+                            List.of(summary(key, "Changed.\n")))),
+                    () -> performed(perform(fixture, AUTHOR, key, "withdraw")));
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: the listing and the search show a document in review in the state of its workflow")
+    void listedAndFoundInReview(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        var definition = perDocumentDefinition(IntegrityFixtures.workflow(REVIEWED));
+        try (var fixture = open(remote, 2)) {
+            submitted(fixture, key);
+            String configuration = PlacedFixtures.configuration(temp, "listed", definition.kind(), REVIEWED);
+            var listed = PlacedFixtures.run((out, err) -> ListDocuments.run(new String[]{
+                    PlacedFixtures.gitDir(remote), configuration, PlacedFixtures.ALIAS}, out, err));
+            try (var index = value(StoreIndex.open(fixture.writer(),
+                    DocumentIndex.contributors(List.of(definition))))) {
+                var documents = new DocumentIndex(List.of(definition), index, fixture.bareClone(), new TestCatalogs());
+
+                assertAll(
+                        () -> assertEquals(List.of("review"), listed.out().stream()
+                                .map(line -> line.split("\t")[3]).toList(), () -> "the listing: " + listed),
+                        () -> assertEquals(List.of(key), value(documents.find(DocumentQuery.all().withState("review")))
+                                .stream().map(DocumentIndex.Hit::key).toList(), "found by the state"),
+                        () -> assertEquals(List.of(), value(documents.find(DocumentQuery.all().withState("asked"))),
+                                "no state of the review"));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("GDR-FORMS-20: completing a stage during a review voids no approval and makes no editor")
+    void completedStageKeepsTheApproval(@Remote LocalRemote remote) {
+        seedMain(remote);
+        var key = document();
+        // not applicable before the part is there, so the submit leaves no stage open
+        var staged = DocumentTransitionsTest.defined(DocumentTransitionsTest.perDocument(),
+                StageOperationsTest.schema(), TestWorkflow.of(IntegrityFixtures.REVIEWED_ONCE, """
+                        stages:
+                          - { name: triage, part: triage, when: { field: /triage/relevant, equals: true } }
+                        """), DocumentTransitionsTest.template());
+        try (var fixture = DocumentTransitionsTest.open(temp, remote, staged, new TestSigning(Integer.MAX_VALUE))) {
+            submitted(fixture, key);
+            performed(fixture.perform(AUTHOR, ATTESTATION, key, "save", List.of(new GitTreeEdit.Put(
+                    directory(key) + "parts/triage.yaml", bytes("relevant: true\n")))));
+            performed(act(fixture, REVIEWER, key, "approve"));
+
+            performed(fixture.transitions().complete(THIRD, ATTESTATION, key, "triage",
+                    Change.of(List.of(), "Triage")));
+
+            assertAll(
+                    () -> assertNull(reasons(fixture, THIRD, key).get("approve"), "who completed a stage is no editor"),
+                    () -> assertEquals(1, version(act(fixture, AUTHOR, key, "finalize")), "the approval counts"));
         }
     }
 

@@ -84,7 +84,8 @@ import org.jspecify.annotations.Nullable;
  * The transition {@value DocumentUnits#SAVE_ID} of a finalized state reopens the document (GDR-FORMS-18): it runs the
  * action {@value #REOPEN_ACTION} and routes its one outcome {@value #REOPENED} to the state editing starts in.
  * <p>
- * A right stands on a transition and never on a state, but for the acts of a review, whose unit no application writes. The content of a document in a state is saved by the
+ * A right stands on a transition and never on a state, but for the acts of a review, whose unit no application writes.
+ * The content of a document in a state is saved by the
  * transition {@value DocumentUnits#SAVE_ID} of that state, which stays in the state on the mechanism {@code save}, or
  * reopens a finalized one; its right is the right a caller needs to change the content there (GDR-FORMS-5).
  * A clause stands at most once at its place. A value of {@value #RIGHT} and of {@value #NOTIFIED} is written without a

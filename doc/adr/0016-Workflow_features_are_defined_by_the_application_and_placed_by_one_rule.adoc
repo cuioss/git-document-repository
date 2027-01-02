@@ -42,7 +42,8 @@ the planning, places each:
 |===
 
 xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019] moves the document workflows onto the shared workflow engine. The states and transitions of a workflow are a unit
-of that engine (<<_one_workflow_file>>), and the rules on the reopening, the reviewed revision and the review stand as that
+of that engine (<<_one_workflow_file>>), and the rules on the reopening, the reviewed revision and the review stand as
+that
 decision words them (<<_rules_that_hold_for_every_writer>>). The same decision amends the frozen state, the request to
 finalize and the assignment to a person with its step 5. Until that step has landed, each holds as it stands here. The
 placement rule itself stays.
@@ -275,13 +276,17 @@ state published terminal published success
   gives the next version. A finalized state without it takes no content.
 * *The reviewed revision.* A transition may be given the revision its reviewer saw, a digest of the content. It is
   performed only while the document is at that revision, and saves no content of its own; otherwise it is
-  `CHANGED_SINCE_REVIEW` (owner, 2026-12-08). A commit may be named in addition: it lies in the history of the branch and
-  holds the revision. The files below the reserved directory `gdr/` of a document, the generated output and the completion
+  `CHANGED_SINCE_REVIEW` (owner, 2026-12-08). A commit may be named in addition: it lies in the history of the branch
+and
+  holds the revision. The files below the reserved directory `gdr/` of a document, the generated output and the
+completion
   of a stage are no content of a revision
   (xref:0019-Document_workflows_run_on_the_shared_workflow_engine_and_the_move_changes_named_decisions_step_by_step.adoc[ADR-0019]).
 * *The review.* A state calls the review the library ships with the number of approvals a finalize takes, none to two. A
-  verdict is given on one revision by a person who saved no content since the last version, once per person; a request for
-  changes keeps its revision from being finalized, also where no approval is asked. The persons who saved stand as a list
+  verdict is given on one revision by a person who saved no content since the last version, once per person; a request
+for
+  changes keeps its revision from being finalized, also where no approval is asked. The persons who saved stand as a
+list
   in the status of the document and the verdicts as records beside it, so the step that commits decides on the files of
   the tip. The calling state names the right of each act; an act without one is open, and the library fixes no name
   (owner, 2027-01-01). The default unit calls the review and asks no approval (owner, 2027-01-01). Whoever may push can

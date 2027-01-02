@@ -334,6 +334,48 @@ class VerifyFourEyesTest {
     }
 
     @Test
+    @DisplayName("GDR-FORMS-20: a request for changes that was removed or rewritten past the library is still found")
+    void removedRequestForChanges(@Remote LocalRemote remote) throws Exception {
+        seedMain(remote);
+        var removed = document();
+        var rewritten = document();
+        try (var fixture = IntegrityFixtures.open(temp, remote, IntegrityFixtures.REVIEWED_ONCE)) {
+            for (DocumentKey key : List.of(removed, rewritten)) {
+                submitted(fixture, key);
+                performed(onRevision(fixture, REVIEWER, key, "approve"));
+                performed(onRevision(fixture, THIRD, key, "changes"));
+            }
+            var target = StoreReferences.target(removed);
+            var request = request(fixture, removed);
+            Map<String, byte[]> files = new LinkedHashMap<>();
+            files(remote.repository(), target).forEach((path, content) -> files.put(path, bytes(content)));
+            files.remove(ReviewRecords.path(removed.collection().name() + "/" + removed.id(), request.id()));
+            savedBy(remote.repository(), target, new Performed("p-author", "save"), files,
+                    Objects.requireNonNull(tip(remote.repository(), target)));
+            value(fixture.writer().fetch());
+            var asked = request(fixture, rewritten);
+            pushed(remote, fixture, rewritten, new Performed("p-third", "save"), Map.of(
+                    ReviewRecords.path(rewritten.collection().name() + "/" + rewritten.id(), asked.id()),
+                    ReviewRecords.encode(new ReviewRecord(asked.id(), asked.by(), asked.at(),
+                            ReviewRecord.Verdict.APPROVAL, null, asked.revision()))));
+            performed(onRevision(fixture, AUTHOR, removed, "finalize"));
+            performed(onRevision(fixture, AUTHOR, rewritten, "finalize"));
+        }
+
+        var ran = run(gitDir(remote), configuration("ruled", PER_DOCUMENT, IntegrityFixtures.REVIEWED_ONCE), ALIAS);
+
+        assertEquals(new Ran(VerifyFourEyes.SAME_PERSON, sorted(line(remote, removed, "CHANGES_REQUESTED finalize"),
+                line(remote, rewritten, "CHANGES_REQUESTED finalize")), List.of()), ran,
+                "the commits hold the request");
+    }
+
+    /** The one request for changes of a document. */
+    private static ReviewRecord request(Fixture fixture, DocumentKey key) {
+        return Objects.requireNonNull(fixture.transitions().reviews(key).value()).stream()
+                .filter(held -> held.verdict() == ReviewRecord.Verdict.CHANGES).findFirst().orElseThrow();
+    }
+
+    @Test
     @DisplayName("GDR-FORMS-20: a version made by supersede of an approved one keeps the approvals, and a reopened"
             + " document needs its own")
     void laterVersions(@Remote LocalRemote remote) throws Exception {

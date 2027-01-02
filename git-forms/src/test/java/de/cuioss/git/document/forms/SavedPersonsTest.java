@@ -34,6 +34,7 @@ import static de.cuioss.git.document.forms.IntegrityFixtures.submitted;
 import static de.cuioss.git.document.forms.IntegrityFixtures.summary;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -163,7 +164,7 @@ class SavedPersonsTest {
             var refused = fixture.perform(REVIEWER, ATTESTATION, key, "note", List.of(summary(key, "One more.\n")));
 
             assertAll(
-                    () -> assertEquals(true, full.length <= 65_536 && full.length > 65_536 - 15,
+                    () -> assertTrue(full.length <= 65_536 && full.length > 65_536 - 15,
                             () -> "a file that takes no further name: " + full.length),
                     () -> assertEquals(IntegrityFixtures.refused(new FormsResult.PassedOn(StoreOutcome.MALFORMED),
                             path + ": too large, more than 65536 bytes"), refused, "the file and the rule"),

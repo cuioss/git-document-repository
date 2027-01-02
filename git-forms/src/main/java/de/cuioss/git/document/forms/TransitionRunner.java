@@ -49,10 +49,12 @@ import org.jspecify.annotations.Nullable;
  * transition on {@code finalize} of that id whose {@code to} is the current state, checked after a fetch of the
  * writer, so the clone mirrors the remote's versions, and only when its state was entered from the transition's
  * {@code from} by a commit that names the transition, {@link TransitionContext#enteredThrough}, and no version holds
- * that commit, {@link TransitionContext#finalizeComplete}), the calls of the {@link AccessCheck} for the rights the workflow declares
+ * that commit, {@link TransitionContext#finalizeComplete}), the calls of the {@link AccessCheck} for the rights the
+ * workflow declares
  * ({@link AccessGate}: the right of the transition, and the right of the transition {@code save} of the current state
  * when the call changes the content by its edits or by changed content of the caller's draft), the rules of {@link TransitionGuards} on the
- * clone (a frozen state, a reviewed revision, the conditions of the review), before the verifier, the one call of the {@link IdentityVerifier} for a transition that requires
+ * clone (a frozen state, a reviewed revision, the conditions of the review), before the verifier, the one call of the
+ * {@link IdentityVerifier} for a transition that requires
  * verification, before anything is written and outside every lock of the store, for a resumed finalize before the
  * fetch and never a second time, and the mechanism through {@link TransitionSave}, which checks the saved tip of a
  * resumed finalize as a finalize checks its data, {@code required} included, before it finalizes it. It runs a
@@ -499,10 +501,12 @@ final class TransitionRunner {
     }
 
     /**
-     * Admits a transition found in the current state: the form of what it names as reviewed (GDR-FORMS-19), the refusal of
+     * Admits a transition found in the current state: the form of what it names as reviewed (GDR-FORMS-19), the refusal
+     * of
      * changed content in a state without the transition {@code save}, its own right, then the right of that
      * transition when the call saves changed content, then, on the clone and before the verifier,
-     * the files the draft of the caller changes (GDR-FORMS-22), the reviewed revision and, when the clone holds what the
+     * the files the draft of the caller changes (GDR-FORMS-22), the reviewed revision and, when the clone holds what
+     * the
      * call names, the conditions of the review (GDR-FORMS-20). The save checks them again on every attempt.
      *
      * @param invocation the caller, its pseudonym and the key of the call
@@ -530,13 +534,16 @@ final class TransitionRunner {
         }
         Optional<TransitionGuards.Refused> barred;
         try {
-            @Nullable String tip = context.tipOf(key);
             barred = context.foreignDraft(pseudonym, key);
             if (barred.isEmpty()) {
-                barred = context.guards().movedOn(key, change, tip);
+                barred = context.guards().movedOn(key, change, context.tipOf(key));
             }
-            if (barred.isEmpty() && context.guards().decides(key, change, tip)) {
-                barred = context.guards().unreviewed(found, pseudonym, key, tip);
+            if (barred.isEmpty() && unreviewed(found, pseudonym, key, change).isPresent()) {
+                StoreResult<List<String>> fetched = writer.fetchFor(branchesOf(key));
+                if (!fetched.isOk()) {
+                    return new Ended(mechanism, TransitionOutcomes.passOn(fetched));
+                }
+                barred = unreviewed(found, pseudonym, key, change);
             }
         } catch (ReadFailure e) {
             return new Ended(mechanism, TransitionOutcomes.readFailed(e));
@@ -544,6 +551,17 @@ final class TransitionRunner {
         return barred.<Resolution>map(refused -> new Ended(mechanism,
                 TransitionOutcomes.notPerformed(refused.result())))
                 .orElseGet(() -> new Allowed(found, null, false, content.unchecked()));
+    }
+
+    /**
+     * Why the conditions of the review refuse a transition on the clone. The clone may be behind a verdict another
+     * instance recorded, which changes no revision, so {@link #admit} asks once more after a fetch before it refuses.
+     */
+    private Optional<TransitionGuards.Refused> unreviewed(Transition found, String pseudonym, DocumentKey key,
+            Change change) {
+        @Nullable String tip = context.tipOf(key);
+        return context.guards().decides(key, change, tip)
+                ? context.guards().unreviewed(found, pseudonym, key, tip) : Optional.empty();
     }
 
     /**

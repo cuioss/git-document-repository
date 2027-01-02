@@ -78,16 +78,19 @@ import org.jspecify.annotations.Nullable;
  * {@link #defaultUnits()} is the default workflow of GDR-FORMS-5.
  * <p>
  * The text is read by the parser of the engine and held against the rules of its verifier and of the dialect,
- * together with the review. A text they do not accept is the passed-on {@link StoreOutcome#MALFORMED}: a file larger than
+ * together with the review. A text they do not accept is the passed-on {@link StoreOutcome#MALFORMED}: a file larger
+ * than
  * {@value #MAX_FILE_BYTES} bytes or not UTF-8, a text the parser refuses (a word or a clause the dialect does not
  * have, an id twice, a clause at a place it does not stand at), a unit the verifier refuses (a state that is never
  * reached or without a body, a route to a state the unit does not have, an outcome that is not routed) and a unit
  * that breaks a rule of the dialect ({@code document.clause}: a clause whose words are not of its form;
  * {@code document.clause-once}; {@code document.state-body}: a state that neither waits for transitions nor calls
- * the review nor is terminal; {@code document.transition-form}: a transition with parameters, of another form than {@code noop} or
+ * the review nor is terminal; {@code document.transition-form}: a transition with parameters, of another form than
+ * {@code noop} or
  * with a condition; {@code document.route-target}: an entry, an exit or an input of the unit, or a transition that
  * leads to no state of it;
- * {@code document.transition-id}: an id another transition or the review has, or too long;
+ * {@code document.transition-id}: an id another transition or the review has, with the reserved
+ * prefix or too long;
  * {@code document.save}: a transition {@value #SAVE_ID} that leaves its state without reopening a finalized one, is on
  * another mechanism than {@code save} or requires identity verification, a reopening by another transition, from a
  * state that is not finalized or is frozen, or into a state that is finalized or offers no transition
@@ -114,7 +117,8 @@ public final class DocumentUnits {
 
     /**
      * The id of the transition that saves the content of a document in its state (GDR-FORMS-5): an act that stays in
-     * its state on the mechanism {@code save}, or reopens a finalized document (GDR-FORMS-18). It may stand once in each
+     * its state on the mechanism {@code save}, or reopens a finalized document (GDR-FORMS-18). It may stand once in
+     * each
      * state.
      */
     public static final String SAVE_ID = "save";
@@ -252,7 +256,8 @@ public final class DocumentUnits {
      * The default workflow (GDR-FORMS-5): {@code draft}, {@code review}, {@code approved} and {@code superseded},
      * the last two marked {@value DocumentDialect#FINALIZED}, with the transitions {@value #SAVE_ID} (in
      * {@code draft}, and in {@code approved}, where it reopens the document into {@code draft}), {@code edit} (an
-     * {@code intermediate-save} in {@code draft}), {@code submit} and {@code supersede}. {@code review} calls the review
+     * {@code intermediate-save} in {@code draft}), {@code submit} and {@code supersede}. {@code review} calls the
+     * review
      * the library ships and asks no approval. No transition declares a right.
      *
      * @return the default unit
@@ -443,6 +448,17 @@ public final class DocumentUnits {
     public OptionalInt reviewApprovals() {
         @Nullable Reviewing called = reviewing;
         return called == null ? OptionalInt.empty() : OptionalInt.of(called.approvals());
+    }
+
+    /**
+     * Whether the conditions of the review decide a transition (GDR-FORMS-20): a verdict or a finalize of a unit with
+     * review.
+     *
+     * @param transition a transition of the unit
+     * @return whether its call reads the verdicts
+     */
+    boolean asksReview(Transition transition) {
+        return reviewing != null && (transition.mechanism() == Mechanism.FINALIZE || verdict(transition).isPresent());
     }
 
     /**

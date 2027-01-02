@@ -87,7 +87,8 @@ import org.jspecify.annotations.Nullable;
  * standard output what it checks, as {@code kinds=<n> versions=<n>}: the kinds of the alias whose workflow asks
  * approvals, and their versions; with {@value #SINCE} the versions the option leaves out follow as
  * {@code left-out=<n>}. A kind that asks approvals and has no version is named on standard error as
- * {@code INCOMPLETE <kind>}{@value #KIND_WITHOUT_VERSION}, which changes no exit code. A run over kinds with the rule that finds no version of any of them, as on a clone made without its
+ * {@code INCOMPLETE <kind>}{@value #KIND_WITHOUT_VERSION}, which changes no exit code. A run over kinds with the rule
+ * that finds no version of any of them, as on a clone made without its
  * tags, prints {@value #NO_VERSION} on standard error and ends with {@value #FAILED}, or with {@value #SAME_PERSON}
  * when it has a finding; versions that {@value #SINCE} leaves out are no such case. An alias of which no kind
  * asks approvals ends with {@value #DISTINCT} and {@code kinds=0 versions=0}.
@@ -95,7 +96,8 @@ import org.jspecify.annotations.Nullable;
  * <strong>The rule reads trailers, and only a signature says who wrote them.</strong> With
  * {@value #ALLOWED_SIGNERS} the run verifies the commits of {@code refs/heads/main} once
  * ({@link SignatureVerification#verify}, which follows every parent and every source commit a version names), and
- * a version whose check read a commit without a valid signature, the version commit included, is printed on standard output as
+ * a version whose check read a commit without a valid signature, the version commit included, is printed on standard
+ * output as
  * {@code <reference> <version commit> }{@value #UNVERIFIED}{@code  <transition>} and ends the run with
  * {@value #SAME_PERSON}: such a commit may name any performer. A version that breaks the rule is printed as breaking
  * it whatever its signatures say. A key restricted to paths counts as the verification of the signatures counts it
@@ -118,8 +120,8 @@ import org.jspecify.annotations.Nullable;
  * <li>every record must have been brought in by a commit whose {@value VersionHistory#ACTOR} is the person it names,
  * else the version is {@value #REVIEWER_UNKNOWN};</li>
  * <li>the approvals of persons who changed no content, by the list and by the commits, on the revision the version
- * holds must be as many as the workflow asks, and nobody may ask for changes of it: else the version is
- * {@code APPROVALS_MISSING} or {@code CHANGES_REQUESTED};</li>
+ * holds must be as many as the workflow asks, and nobody may ask for changes of it, a request that was removed past
+ * the library included: else the version is {@code APPROVALS_MISSING} or {@code CHANGES_REQUESTED};</li>
  * <li>a status or a record the library cannot read makes the version {@value #UNREADABLE}.</li>
  * </ul>
  * What counts as content is decided as for a save ({@link ContentChange}), and the revision is that of
@@ -131,7 +133,10 @@ import org.jspecify.annotations.Nullable;
  * version was finalized.</strong> A version finalized before the workflow asked approvals, or fewer, is judged by what
  * it asks now. {@value #SINCE} with the full id of a commit leaves out every version whose
  * version commit is that commit or one of its ancestors, so a repository that asks approvals later passes the
- * commit of {@code main} from which the rule holds; without the option every version is checked.
+ * commit of {@code main} from which the rule holds; without the option every version is checked. The same holds for the
+ * stages: a part enters the revision by its data where a stage names it and by its bytes where none does, so a stage
+ * declared or removed for a part that exists changes the revision, and an approval of a version finalized before counts
+ * no longer.
  * <p>
  * A version that breaks the rule is printed on standard output as
  * {@code <reference> <version commit> <problem> <transition>}, one line per problem, kinds in the order of the
@@ -651,11 +656,14 @@ public final class VerifyFourEyes {
                 if (!listsEveryEditor(editors)) {
                     problems.add(EDITOR_MISSING);
                 }
-                List<ReviewRecord> borneOut = borneOut(Objects.requireNonNull(records.value()),
-                        held.blobIds(ReviewRecords.inDirectory(directory)));
+                Map<String, String> blobIds = held.blobIds(ReviewRecords.inDirectory(directory));
+                List<CloneReader.Introduced> introduced = introduced(holding(version.before()));
+                List<ReviewRecord> verdicts = new ArrayList<>(borneOut(Objects.requireNonNull(records.value()),
+                        blobIds, introduced));
+                verdicts.addAll(removedRequests(blobIds, introduced));
                 String revision = ContentRevision.of(ContentChange.Side.of(held, directory),
                         placement.rules().scope(directory));
-                new ReviewUnit.Subject("", List.copyOf(editors), borneOut, revision, false)
+                new ReviewUnit.Subject("", List.copyOf(editors), verdicts, revision, false)
                         .finalizeRefused(workflow.reviewApprovals().orElse(0))
                         .ifPresent(refusal -> problems.add(refusal.name()));
             }
@@ -685,30 +693,63 @@ public final class VerifyFourEyes {
              * The records a commit of the person they name brought in, sought in the commits since the version before
              * and, for the records a version took over from that one, in the whole history.
              */
-            private List<ReviewRecord> borneOut(List<ReviewRecord> records, Map<String, String> blobIds) {
-                List<ReviewRecord> sought = new ArrayList<>(records);
-                List<ReviewRecord> borneOut = new ArrayList<>();
-                for (List<String> bound : List.of(holding(version.before()), List.<String>of())) {
-                    if (sought.isEmpty()) {
-                        break;
+            private List<ReviewRecord> borneOut(List<ReviewRecord> records, Map<String, String> blobIds,
+                    List<CloneReader.Introduced> sinceBefore) {
+                List<ReviewRecord> borneOut = new ArrayList<>(named(records, blobIds, sinceBefore));
+                List<ReviewRecord> sought = records.stream().filter(held -> !borneOut.contains(held)).toList();
+                if (!sought.isEmpty()) {
+                    List<ReviewRecord> former = named(sought, blobIds, introduced(List.of()));
+                    borneOut.addAll(former);
+                    if (former.size() < sought.size()) {
+                        problems.add(REVIEWER_UNKNOWN);
                     }
-                    List<CloneReader.Introduced> introduced = tips.stream().flatMap(tip -> source.files()
-                            .introduced(tip, bound, ReviewRecords.inDirectory(directory)).stream()).toList();
-                    for (ReviewRecord held : List.copyOf(sought)) {
-                        String path = ReviewRecords.path(directory, held.id());
-                        introduced.stream().filter(file -> file.path().equals(path)
-                                && file.blobId().equals(blobIds.get(path)) && file.actors().contains(held.by()))
-                                .findFirst().ifPresent(file -> {
+                }
+                return borneOut;
+            }
+
+            /** The records one of the files is: same path, same bytes, brought in by the person the record names. */
+            private List<ReviewRecord> named(List<ReviewRecord> records, Map<String, String> blobIds,
+                    List<CloneReader.Introduced> introduced) {
+                return records.stream().filter(held -> {
+                    String path = ReviewRecords.path(directory, held.id());
+                    Optional<CloneReader.Introduced> found = introduced.stream().filter(file -> file.path().equals(path)
+                            && file.blobId().equals(blobIds.get(path)) && file.actors().contains(held.by()))
+                            .findFirst();
+                    found.ifPresent(file -> read.add(file.commitId()));
+                    return found.isPresent();
+                }).toList();
+            }
+
+            /**
+             * The requests for changes a commit of the person they name brought in since the version before and the
+             * version does not hold as they were. The library deletes such a record only with a reopening, whose
+             * records the version before holds, so its removal came past the library and it still counts.
+             */
+            private List<ReviewRecord> removedRequests(Map<String, String> blobIds,
+                    List<CloneReader.Introduced> introduced) {
+                List<ReviewRecord> removed = new ArrayList<>();
+                for (CloneReader.Introduced file : introduced) {
+                    if (!file.blobId().equals(blobIds.get(file.path()))) {
+                        FormsResult<List<ReviewRecord>> then = ReviewRecords
+                                .read(source.files().savedCommit(file.commitId()), directory);
+                        // a file that is no record was never a request
+                        Optional.ofNullable(then.value()).orElse(List.of()).stream()
+                                .filter(held -> held.verdict() == ReviewRecord.Verdict.CHANGES)
+                                .filter(held -> ReviewRecords.path(directory, held.id()).equals(file.path()))
+                                .filter(held -> file.actors().contains(held.by()))
+                                .forEach(held -> {
                                     read.add(file.commitId());
-                                    borneOut.add(held);
-                                    sought.remove(held);
+                                    removed.add(held);
                                 });
                     }
                 }
-                if (!sought.isEmpty()) {
-                    problems.add(REVIEWER_UNKNOWN);
-                }
-                return borneOut;
+                return removed;
+            }
+
+            /** The files below the directory of the records the commits of the version outside a history brought in. */
+            private List<CloneReader.Introduced> introduced(List<String> bound) {
+                return tips.stream().flatMap(tip -> source.files()
+                        .introduced(tip, bound, ReviewRecords.inDirectory(directory)).stream()).toList();
             }
 
             /** The commits whose history a bounding version holds; none for no bound. */

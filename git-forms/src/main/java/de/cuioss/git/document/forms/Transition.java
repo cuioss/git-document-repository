@@ -33,7 +33,8 @@ import org.jspecify.annotations.Nullable;
  * of the application returned {@link AccessResult#GRANTED} for it; the right is an opaque name the library never
  * interprets.
  *
- * @param id        the id of the transition, unique within its workflow but for {@value DocumentUnits#SAVE_ID}; written as the trailer {@code Transition} of
+ * @param id        the id of the transition, unique within its workflow but for {@value DocumentUnits#SAVE_ID}; written
+ * as the trailer {@code Transition} of
  *                  the commits of the transition
  * @param from      the state the transition leaves
  * @param to        the state the transition enters

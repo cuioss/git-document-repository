@@ -36,7 +36,8 @@ import org.jspecify.annotations.Nullable;
  * the content of {@value DocumentLayout#DOCUMENT_FILE} it writes.
  * <p>
  * An attempt reads the status ({@link #read}), sets the content of the file
- * ({@link #document(byte[])}) and lets the engine advance the status ({@link #advance}). The checks of a saved commit, which write nothing, hold the content alone
+ * ({@link #document(byte[])}) and lets the engine advance the status ({@link #advance}). The checks of a saved commit,
+ * which write nothing, hold the content alone
  * ({@link #ofSaved}). An instance belongs to one attempt and is not shared.
  */
 final class AttemptWrite {
@@ -168,7 +169,7 @@ final class AttemptWrite {
      *
      * @param edit the new record, or the deletion of one
      */
-    void record(GitTreeEdit edit) {
+    void edit(GitTreeEdit edit) {
         records.add(edit);
     }
 

@@ -62,7 +62,8 @@ final class UnchangedSave {
      * {@code approved} to {@code approved} writes identical content): the checks of the step are applied to the saved
      * commit through the view {@link CloneReader#savedCommit(String)}. A refusal ends the transition as the refusal of
      * a step would, before anything is finalized or written. When the step's edits equal the files of the saved commit,
-     * the commit stands; otherwise the status, the record of a verdict or the output is stale, and the edits are written
+     * the commit stands; otherwise the status, the record of a verdict or the output is stale, and the edits are
+     * written
      * through a save from a fresh step alone, whose commit the transition continues with. When another call
      * regenerated the output meanwhile, that second save changes nothing either, whether or not it runs the step, and
      * the commit it returns is the one of the other call. The checks run outside a save of the store, with the failures a

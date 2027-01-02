@@ -458,8 +458,8 @@ final class TransitionGuards {
     /**
      * Advances the status of an attempt, keeps the list of the persons who saved content since the last version and
      * writes the record of a verdict (GDR-FORMS-20). The list starts anew with the first content that is saved after
-     * a version, and when a document is reopened; the records of that version leave the branch then. A finalize whose
-     * version was never made ends neither, since the saves before it are in no version yet.
+     * a version, and when a document is reopened. A finalize whose version was never made does not end the list, since
+     * the saves before it are in no version yet.
      */
     private FormsResult<AttemptWrite> advance(TransitionCall call, SaveStep.Attempt attempt, String directory,
             AttemptWrite content, Attempted attempted) {
@@ -473,7 +473,8 @@ final class TransitionGuards {
             editors.add(call.pseudonym());
         }
         FormsResult<ReviewUnit.Subject> subject = subject(call.key(), attempt, directory,
-                new Performer(call.pseudonym(), List.copyOf(editors), attempted.changed()));
+                new Performer(call.pseudonym(), List.copyOf(editors), attempted.changed()),
+                !operation && workflow.asksReview(transition));
         if (!subject.isOk()) {
             return new FormsResult<>(subject.outcome(), null, subject.detail());
         }
@@ -483,17 +484,36 @@ final class TransitionGuards {
         if (!advanced.isOk()) {
             return advanced;
         }
-        if (reopened && anew) {
-            attempt.tipBlobIds(ReviewRecords.inDirectory(directory)).keySet()
-                    .forEach(path -> content.record(new GitTreeEdit.Delete(path)));
+        if (reopened) {
+            FormsResult<List<String>> ended = endedRecords(attempt, directory, anew);
+            if (!ended.isOk()) {
+                return new FormsResult<>(ended.outcome(), null, ended.detail());
+            }
+            Objects.requireNonNull(ended.value()).forEach(path -> content.edit(new GitTreeEdit.Delete(path)));
         }
         if (!operation) {
-            workflow.verdict(transition).ifPresent(verdict -> content.record(new GitTreeEdit.Put(
+            workflow.verdict(transition).ifPresent(verdict -> content.edit(new GitTreeEdit.Put(
                     ReviewRecords.path(directory, call.recordId()),
                     ReviewRecords.encode(new ReviewRecord(call.recordId(), call.pseudonym(), call.at(), verdict,
                             call.change().note(), Objects.requireNonNull(read.revision(), "a reviewed document"))))));
         }
         return advanced;
+    }
+
+    /**
+     * The records a reopening deletes, so that the next version needs approvals of its own: all of them when the
+     * version they belong to was made. After a finalize whose version was never made only the approvals are, since a
+     * request for changes is then in no version yet and its deletion would leave {@link VerifyFourEyes} one to report.
+     */
+    private static FormsResult<List<String>> endedRecords(SaveStep.Attempt attempt, String directory, boolean anew) {
+        if (anew) {
+            return FormsResult.ok(List.copyOf(attempt.tipBlobIds(ReviewRecords.inDirectory(directory)).keySet()));
+        }
+        FormsResult<List<ReviewRecord>> held = ReviewRecords.read(attempt, directory);
+        return held.isOk() ? FormsResult.ok(Objects.requireNonNull(held.value()).stream()
+                .filter(given -> given.verdict() == ReviewRecord.Verdict.APPROVAL)
+                .map(given -> ReviewRecords.path(directory, given.id())).toList())
+                : new FormsResult<>(held.outcome(), null, held.detail());
     }
 
     /** Whether no commit since the last version of a document or entry changed its content. */
@@ -513,12 +533,15 @@ final class TransitionGuards {
     }
 
     /**
-     * What the conditions of the review read on a tip; for a unit without review no record and no revision is read.
+     * What the conditions of the review read on a tip.
+     *
+     * @param asked whether the call is one the conditions decide; for any other no record and no revision is read, so a
+     *              record that cannot be read stops no save and no way back to editing
      */
     private FormsResult<ReviewUnit.Subject> subject(DocumentKey key, SaveStep.Attempt files, String directory,
-            Performer performer) {
+            Performer performer, boolean asked) {
         @Nullable String tip = files.tip();
-        if (workflow.reviewApprovals().isEmpty() || tip == null) {
+        if (!asked || tip == null) {
             return FormsResult.ok(new ReviewUnit.Subject(performer.pseudonym(), performer.editors(), List.of(), null,
                     performer.changed()));
         }
@@ -543,7 +566,7 @@ final class TransitionGuards {
      */
     FormsResult<Optional<ReviewUnit.Refusal>> reviewed(Transition transition, String pseudonym, DocumentKey key,
             @Nullable String tip) {
-        if (workflow.reviewApprovals().isEmpty() || tip == null) {
+        if (!workflow.asksReview(transition) || tip == null) {
             return FormsResult.ok(Optional.empty());
         }
         String directory = directory(key);
@@ -555,7 +578,7 @@ final class TransitionGuards {
             return new FormsResult<>(status.outcome(), null, status.detail());
         }
         FormsResult<ReviewUnit.Subject> subject = subject(key, files, directory,
-                new Performer(pseudonym, Objects.requireNonNull(status.value()).editors(), false));
+                new Performer(pseudonym, Objects.requireNonNull(status.value()).editors(), false), true);
         return subject.isOk()
                 ? FormsResult.ok(workflow.refused(transition, Objects.requireNonNull(subject.value()), Instant.now()))
                 : new FormsResult<>(subject.outcome(), null, subject.detail());

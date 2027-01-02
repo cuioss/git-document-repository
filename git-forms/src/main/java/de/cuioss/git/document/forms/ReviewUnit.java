@@ -180,12 +180,13 @@ final class ReviewUnit {
          * Why the revision is not finalized, empty when it may be.
          *
          * @param approvals the number of persons that must have approved it
-         * @return {@link Refusal#CHANGES_REQUESTED} for a request for changes on it, whoever made it, else
+         * @return {@link Refusal#CHANGES_REQUESTED} for a request for changes on it, whoever made it, and on any
+         *         revision for a call that changes the content, whose revision is not known yet; else
          *         {@link Refusal#APPROVALS_MISSING} for fewer approvals of persons who saved nothing
          */
         Optional<Refusal> finalizeRefused(int approvals) {
             List<ReviewRecord> current = current();
-            if (current.stream().anyMatch(held -> held.verdict() == Verdict.CHANGES)) {
+            if ((changed ? records : current).stream().anyMatch(held -> held.verdict() == Verdict.CHANGES)) {
                 return Optional.of(Refusal.CHANGES_REQUESTED);
             }
             Set<String> approving = changed ? Set.of() : current.stream()

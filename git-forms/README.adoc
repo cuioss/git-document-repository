@@ -31,7 +31,8 @@ exception.
 * It never checks an identity itself; it calls the application's `IdentityVerifier`.
 * It never decides a right; a workflow declares rights as names, and it asks the application's `AccessCheck`.
 * It enforces the rules that hold for every writer, on every write it makes: the frozen state (`DOCUMENT_FROZEN`), the
-  review by other persons (`SAME_PERSON`, `VERDICT_GIVEN`, `APPROVALS_MISSING`, `CHANGES_REQUESTED`) a workflow declares,
+  review by other persons (`SAME_PERSON`, `VERDICT_GIVEN`, `APPROVALS_MISSING`, `CHANGES_REQUESTED`) a workflow
+declares,
   and the reviewed revision a call names (`CHANGED_SINCE_REVIEW`). A save an application makes through `StoreWriter`
   directly is not checked.
 * It resolves a catalog link through the `CatalogResolver` the application passes, for example the catalogs of
@@ -76,10 +77,12 @@ xref:doc/usage.adoc#_setup[Using `git-forms`, Setup].
 |`OutputCheck` |Compares committed with regenerated output
 |`VerifyOutput` |The CI main class of the output check
 |`ListDocuments` |The main class that lists the documents and entries of a repository
-|`VerifyFourEyes` |The CI main class that reports the versions whose commits do not bear out their approvals, the tags of
+|`VerifyFourEyes` |The CI main class that reports the versions whose commits do not bear out their approvals, the tags
+of
 the name of a version that are none and the versions it could not check
 |`DocumentDialect` |The words a workflow unit may hold: the clauses of the library, and those an application adds
-|`DocumentUnits` |States and transitions of one workflow unit, with its frozen states and the review it calls; the default
+|`DocumentUnits` |States and transitions of one workflow unit, with its frozen states and the review it calls; the
+default
 unit
 |`StageSet` |Deadlines and stages of one file; the default deadlines
 |`DocumentDefinition` |Kind, schema, unit, stages and template of one kind of document, built by `of`

@@ -246,9 +246,11 @@ so it needs both in full:
 
 * A repository with a shallow boundary ends the run with the exit code `2`: a save behind the boundary could
   not be seen.
-* A clone without tags holds no version. A run over kinds whose workflow asks approvals that finds no version of any of them ends
+* A clone without tags holds no version. A run over kinds whose workflow asks approvals that finds no version of any of
+  them ends
   with `2`, or with `1` when it has a finding.
-* The first line of a run counts the kinds whose workflow asks approvals and the versions it checks. The operator compares them with
+* The first line of a run counts the kinds whose workflow asks approvals and the versions it checks. The operator
+  compares them with
   what the repository holds: a clone with only some of its tags passes with a lower number.
 
 The operator runs the check on a clone with the whole history and all tags. That is the mirror clone the verification
@@ -260,7 +262,8 @@ valid signature may name anybody, so the result of `VerifyFourEyes` holds only f
 verified. The operator gives it the file of the allowed signers (`--allowed-signers <file>`), the one
 `VerifySignatures` gets: the run then reports every version whose check read a commit without a valid signature as
 `UNVERIFIED` and exits `1`; a version with a problem of its own, such as `EDITOR_MISSING`, is reported with that problem
-whatever its signatures say, and not as `UNVERIFIED`. Without the option it says on standard error that it read no signature, and its exit code
+whatever its signatures say, and not as `UNVERIFIED`. Without the option it says on standard error that it read no
+signature, and its exit code
 `0` says nothing about a commit pushed past the store. `VerifySignatures` stays a job of its own: it reads every
 reference it is given, `VerifyFourEyes` only what the check of a version read.
 

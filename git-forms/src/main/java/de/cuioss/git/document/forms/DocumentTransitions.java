@@ -143,7 +143,8 @@ import org.jspecify.annotations.Nullable;
  * and no path named. Every attempt of a save checks the files the draft changes again.
  * <p>
  * A finalized document is reopened by the transition {@value DocumentUnits#SAVE_ID} of its state (GDR-FORMS-18), which
- * the application performs for the first save: its one commit holds the edits and the status in the state the transition
+ * the application performs for the first save: its one commit holds the edits and the status in the state the
+ * transition
  * leads to, with or without a change of content, and the next finalize gives the next version. In a finalized state
  * with such a transition {@link #complete} and {@link #reopen} are {@link FormsOutcome#TRANSITION_REFUSED} with the
  * detail {@value TransitionOutcomes#STAGE_AFTER_REOPENING}.
@@ -653,7 +654,8 @@ public final class DocumentTransitions {
      * denied right is no refusal of the query: the transition is listed with {@link PossibleTransitions.Granted#NO}.
      * A check that could not decide is none either: every transition of that right is listed with
      * {@link PossibleTransitions.Granted#UNKNOWN}, and the others are decided. The conditions of the
-     * review are read on the tip of the clone for an act the access check granted. What the offer grants, {@link #perform}
+     * review are read on the tip of the clone for an act the access check granted. What the offer grants, {@link
+     * #perform}
      * does not refuse for one of these reasons while nothing moved; it asks the check again. A finalize that a retry
      * would resume is not listed, since its {@code from} is not the current state. For a state the workflow does not
      * declare the answer holds no transition and no change of the content, and no right is asked. Nothing is written,
@@ -664,7 +666,8 @@ public final class DocumentTransitions {
      * @return {@link FormsOutcome#OK} with the current state, whether the caller may change the content and the
      *         transitions; the non-success of the person directory that resolves the pseudonym, passed on; the
      *         passed-on {@link de.cuioss.git.document.store.StoreOutcome#MALFORMED} for a file whose state cannot be
-     *         read; the passed-on {@link GitOutcome#FAILED} when the access check returned no result, and for an I/O
+     *         read, and for a verdict that cannot be read in a state that offers a verdict or a finalize; the passed-on
+     * {@link GitOutcome#FAILED} when the access check returned no result, and for an I/O
      *         failure while reading the clone
      * @throws NullPointerException     if an argument is {@code null}
      * @throws IllegalArgumentException if the key is not of the collection of the kind
@@ -693,8 +696,9 @@ public final class DocumentTransitions {
     }
 
     /**
-     * Reads the verdicts given on a document or entry since its last version (GDR-FORMS-20), on the clone as it is:
-     * those of earlier revisions included, in the order in which they were given.
+     * Reads the verdicts a document or entry holds (GDR-FORMS-20), on the clone as it is, those of earlier revisions
+     * included, in the order in which they were given. A finalized document holds those of its version until it is
+     * reopened.
      *
      * @param key the document or entry
      * @return {@link FormsOutcome#OK} with the records; the passed-on
